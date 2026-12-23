@@ -1,8 +1,10 @@
-// Cache per funzionare offline in cantiere. Cambia VERSIONE a ogni aggiornamento.
-const VERSIONE='electricus-v9';
-const FILE=['./','index.html','dxf-parser.js','manifest.webmanifest','icona-180.png','icona-192.png','icona-512.png'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSIONE).then(c=>c.addAll(FILE)));self.skipWaiting()});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==VERSIONE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
-// prima la rete (così prendi gli aggiornamenti), se non c'è rete la copia salvata
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;
-  e.respondWith(fetch(e.request,{cache:'no-cache'}).then(r=>{const c=r.clone();caches.open(VERSIONE).then(x=>x.put(e.request,c));return r}).catch(()=>caches.match(e.request,{ignoreSearch:true})))});
+// L'app parte sempre dalla copia salvata (subito, anche con rete debole o assente).
+// A ogni aggiornamento cambia VERSIONE: i file nuovi si scaricano tutti insieme in sottofondo
+// e l'app mostra «Nuova versione»: così non si mescolano mai file di versioni diverse.
+const VERSIONE='electricus-v10';
+const FILE=['./','index.html','stanze.js','lavori.js','documenti.js','dxf-parser.js','manifest.webmanifest','icona-180.png','icona-192.png','icona-512.png'];
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(VERSIONE);
+  await Promise.all(FILE.map(async f=>{const r=await fetch(f+'?v='+VERSIONE,{cache:'reload'});if(!r.ok||r.redirected)throw new Error('file non scaricato: '+f);await c.put(f,r)}));await self.skipWaiting()})()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k!==VERSIONE)await caches.delete(k);await self.clients.claim()})()));
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
+  e.respondWith(caches.open(VERSIONE).then(c=>c.match(e.request,{ignoreSearch:true})).then(r=>r||fetch(e.request)))});
