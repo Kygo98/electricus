@@ -81,7 +81,7 @@ async function chiudiPoly(){if(POLY.naming)return;const P=POLY.pts;if(P.length<3
   POLY.naming=1;polyBar.innerHTML=`<span>Nome stanza:</span><input id="pb-n" value="Stanza ${nst}" style="width:150px"><button id="pb-s">✓ Salva</button><button id="pb-x">✕</button>`;
   const i=$('pb-n');i.focus();i.select();const ok=()=>salvaStanza(P,i.value.trim()||('Stanza '+nst));$('pb-s').onclick=ok;i.onkeydown=e=>{if(e.key==='Enter')ok()};
   $('pb-x').onclick=()=>{POLY=null;disegnaStanze()}}
-function salvaStanza(P,nome){snap();const base=nome;for(let n=2;STANZE.some(s=>s.nome===nome);n++)nome=base+' ('+n+')';STANZE.push(normalizza({id:nst++,nome,pts:P.map(p=>({x:p.x,y:p.y}))}));assorbi(STANZE[STANZE.length-1]);POLY={pts:[]};aggiorna();flash(`Stanza "${nome}": ${P.length} pareti. Puoi disegnare la prossima`)}
+function salvaStanza(P,nome){snap();const base=nome;for(let n=2;STANZE.some(s=>s.nome===nome);n++)nome=base+' ('+n+')';STANZE.push(normalizza({id:nst++,nome,pts:P.map(p=>({x:p.x,y:p.y}))}));const N=STANZE[STANZE.length-1];assorbi(N);const na=mettiProposte(N);POLY={pts:[]};aggiorna();flash(`Stanza "${nome}": ${P.length} pareti${na?`, ${na} ${na>1?'aperture lette':'apertura letta'} dal disegno`:''}. Puoi disegnare la prossima`)}
 const aggiorna=()=>{draw();disegnaStanze()};
 
 // ----- modifica degli angoli -----
@@ -132,19 +132,32 @@ const proposte=()=>STANZE.flatMap(St=>St.pw.flatMap((D,i)=>D.el.filter(e=>e.prop
 function quoteAperture(){const N=TXT.filter(t=>/^\d{2,3}$/.test(t.t)).map(t=>{const w=t.h*t.t.length*.35,a=(t.r||0)*Math.PI/180;return{v:+t.t,a,x:t.x+Math.cos(a)*w-Math.sin(a)*t.h*.5,y:t.y-Math.sin(a)*w-Math.cos(a)*t.h*.5}}),usati=new Set(),out=[];
   N.forEach(a=>{if(a.v<50||a.v>400)return;let b=null,d=.6/KU;N.forEach(c=>{if(c===a||usati.has(c)||c.v<140||c.v>320)return;const q=dist(a,c);if(q<d&&(c.y>a.y-.05/KU||c.x>a.x+.1/KU)){d=q;b=c}});
     if(!b||usati.has(a))return;usati.add(a);usati.add(b);out.push({w:a.v,h:b.v,a:a.a,x:(a.x+b.x)/2,y:(a.y+b.y)/2})});return out}
-function proponiAperture(){const Q=quoteAperture();if(!Q.length){flash('In questo disegno non trovo quote di porte e finestre (es. 90 / 217)');return}
-  snap();let n=0;const cand=[];
-  Q.forEach(q=>{const porta=q.h>=195,max=porta?.95:1.4,L=[];
+// centro del varco: dove si interrompono le linee del muro intorno alla quota (più preciso della scritta). In cm dall'estremo a
+function varco(l,c,w){const L=dist(l.a,l.b),ux=(l.b.x-l.a.x)/L,uy=(l.b.y-l.a.y)/L,F={};
+  SEG.forEach(s=>{const M=dist(s.a,s.b);if(Math.abs((s.b.x-s.a.x)*ux+(s.b.y-s.a.y)*uy)/M<.995)return;const o=((s.a.x-l.a.x)*-uy+(s.a.y-l.a.y)*ux)*KU;if(Math.abs(o)>.5)return;
+    const t=[s.a,s.b].map(p=>((p.x-l.a.x)*ux+(p.y-l.a.y)*uy)*KU*100).sort((a,b)=>a-b),k=Math.round(o*50);(F[k]=F[k]||[]).push(t)});
+  let b=null;Object.values(F).forEach(T=>{if(T.some(t=>t[0]<c-5&&t[1]>c+5))return;const a=Math.max(...T.map(t=>t[1]).filter(v=>v<=c+5)),z=Math.min(...T.map(t=>t[0]).filter(v=>v>=c-5)),g=z-a;
+    if(isFinite(g)&&g>w-12&&g<w+30&&(!b||Math.abs(g-w)<Math.abs(b.g-w)))b={g,m:(a+z)/2}});return b?b.m:c}
+// aperture lette dal disegno, con la posizione su ogni parete
+function aperture(){const cand=[];
+  quoteAperture().forEach(q=>{const porta=q.h>=195,max=porta?.95:1.4,L=[];
     STANZE.forEach(St=>lati(St).forEach((l,i)=>{const W=largh(St,i);if(W<q.w*.9)return;const an=Math.atan2(l.b.y-l.a.y,l.b.x-l.a.x);
       if(Math.abs(Math.cos(an+q.a))>.35)return; // la quota è scritta lungo l'asse dell'apertura: il muro è perpendicolare alla scritta
-      const r=proietta(q,l);if(r.d*KU<=max&&r.t>0&&r.t<1)L.push({St,i,q,porta,d:r.d,t:r.t,W,an})}));
-    L.sort((a,b)=>a.d-b.d);if(!L.length)return;cand.push(L[0]);
+      const r=proietta(q,l);if(r.d*KU<=max&&r.t>0&&r.t<1)L.push({St,i,l,q,d:r.d,t:r.t,W,an})}));
+    L.sort((a,b)=>a.d-b.d);if(!L.length)return;const due=[L[0]];
     // una porta interna si vede da tutte e due le stanze
-    if(porta){const s=L.find(o=>o.St!==L[0].St&&Math.abs(Math.sin(o.an-L[0].an))<.1);if(s)cand.push(s)}});
-  cand.sort((a,b)=>a.d-b.d).forEach(c=>{const D=c.St.pw[c.i],w=Math.min(c.q.w,c.W),ax=Math.max(0,Math.min(c.W-w,c.t*c.W-w/2)),x=Math.round(giraPar(c.St)?c.W-ax-w:ax);
-    if(D.el.some(e=>(e.t==='porta'||e.t==='finestra')&&e.x<x+w&&x<e.x+e.w))return;
-    D.el.push({id:uid(),t:c.porta?'porta':'finestra',x,y:c.porta?0:Math.max(0,Math.min(100,D.H-c.q.h)),w,h:Math.min(c.q.h,D.H),prop:1});n++});
-  aggiorna();flash(n?`${n} aperture proposte (in tratteggio nel prospetto): controllale e conferma`:'Nessuna nuova apertura da proporre')}
+    if(porta){const s=L.find(o=>o.St!==L[0].St&&Math.abs(Math.sin(o.an-L[0].an))<.1);if(s)due.push(s)}
+    due.forEach(c=>{const w=Math.min(q.w,c.W),ax=Math.max(0,Math.min(c.W-w,varco(c.l,c.t*c.W,w)-w/2)),H=c.St.pw[c.i].H;
+      cand.push({St:c.St,i:c.i,d:c.d,t:porta?'porta':'finestra',x:Math.round(giraPar(c.St)?c.W-ax-w:ax),y:porta?0:Math.max(0,Math.min(100,H-q.h)),w,h:Math.min(q.h,H)})})});
+  return cand.sort((a,b)=>a.d-b.d)}
+const apre=e=>e.t==='porta'||e.t==='finestra';
+function mettiProposte(St){let n=0;aperture().forEach(c=>{if(St&&c.St!==St)return;const D=c.St.pw[c.i];if(D.el.some(e=>apre(e)&&e.x<c.x+c.w&&c.x<e.x+e.w))return;
+  D.el.push({id:uid(),t:c.t,x:c.x,y:c.y,w:c.w,h:c.h,prop:1});n++});(St?[St]:STANZE).forEach(s=>s.ap=1);return n}
+function proponiAperture(){if(!quoteAperture().length){flash('In questo disegno non trovo quote di porte e finestre (es. 90 / 217)');return}
+  snap();const n=mettiProposte();aggiorna();flash(n?`${n} aperture proposte (in tratteggio nel prospetto): controllale e conferma`:'Nessuna nuova apertura da proporre')}
+// apertura del disegno che corrisponde a una messa a mano ma in un altro punto o di un'altra misura
+function daDisegno(St,i,e){if(!apre(e)||e.prop)return null;const c=aperture().filter(c=>c.St===St&&c.i===i&&c.t===e.t&&e.x<c.x+c.w&&c.x<e.x+e.w).sort((a,b)=>Math.abs(a.x-e.x)-Math.abs(b.x-e.x))[0];
+  return c&&(Math.abs(c.x-e.x)>2||Math.abs(c.w-e.w)>2||Math.abs(c.h-e.h)>2)?c:null}
 
 // ===== Prospetto della parete, vista dall'interno della stanza =====
 let ULT={};try{ULT=JSON.parse(localStorage.getItem('electricus-ult')||'{}')}catch(_){}
@@ -158,7 +171,7 @@ let CALA=true; // calamita accesa
 let PV=null,PCLIP=null,prDrag=null,GUIDA=null;const prsvg=$('pr-svg'),prg=$('pr-g'),PT2=new Map();
 function tapParete(p){const c=STANZE.map(St=>({...latoVicino(St,p),in:dentro(p,St.pts)})).filter(o=>o.d<30*pxu()).sort((a,b)=>(b.in-a.in)||a.d-b.d)[0];
   if(c)apriPros(c.St,c.i);else flash('Nessuna parete qui: tocca vicino a un lato verde')}
-function apriPros(St,i,selId=null){if(!St)return;PV={St,i,sel:selId,vb:null};PROS.style.display='flex';rp()}
+function apriPros(St,i,selId=null){if(!St)return;if(!St.ap&&mettiProposte(St))aggiorna();PV={St,i,sel:selId,vb:null};PROS.style.display='flex';rp()}
 const vaiPar=d=>{const n=PV.St.pts.length;PV.i=(PV.i+d+n)%n;PV.sel=null;PV.arm=null;PV.vb=null;rp()};
 // ▶ porta alla parete che si vede a destra
 $('pr-prev').onclick=()=>vaiPar(giraPar(PV.St)?1:-1);$('pr-next').onclick=()=>vaiPar(giraPar(PV.St)?-1:1);
@@ -228,6 +241,8 @@ function rp(soloDisegno){if(!PV)return;const{St,i}=PV,D=PD(),W=LW(),H=D.H,n=St.p
       const qr=W-(T.box?qx:e.x+e.w);h+=quo('dx',W-qr/2,-12*k,Math.round(qr));
       if(T.box)[-1,1].forEach(v=>{const o=D.el.filter(o=>o!==e&&TIPI[o.t].box&&(o.x+o.w/2-cx)*v>1&&Math.abs(o.y+o.h/2-qy)<20).sort((a,b)=>(a.x-b.x)*v)[0];if(!o)return;const ox=o.x+o.w/2,yy=-qy+e.h/2+12*k;
         h+=`<path d="M${ox} ${yy}H${cx}M${ox} ${yy-4*k}v${8*k}M${cx} ${yy-4*k}v${8*k}" stroke="#22d3ee" stroke-width="${k}" pointer-events="none"/>`+tx((ox+cx)/2,yy+10*k,Math.round(Math.abs(ox-cx)*10)/10,'#22d3ee')})}});
+  // dove il disegno mostra un'apertura messa a mano altrove
+  if(!prDrag)D.el.forEach(e=>{const c=daDisegno(St,i,e);if(c)h+=`<rect x="${c.x}" y="${-c.y-c.h}" width="${c.w}" height="${c.h}" fill="none" stroke="#fbbf24" stroke-width="${2*k}" stroke-dasharray="${3*k} ${5*k}" pointer-events="none"/>`+tx(c.x+c.w/2,-c.y-c.h-10*k,'nel disegno è qui','#fbbf24','middle',.85)});
   if(GUIDA){const c='#22d3ee',L=(d)=>`<path d="${d}" stroke="${c}" stroke-width="${1.5*k}" fill="none" pointer-events="none"/>`;
     if(GUIDA.y)h+=L(`M0 ${-GUIDA.y.v}H${W}`)+tx(W-6*k,-GUIDA.y.v+12*k,`${GUIDA.y.n} · ${Math.round(GUIDA.y.v)}`,c,'end');
     if(GUIDA.x)h+=L(`M${GUIDA.x.v} 0V${-H}`)+tx(GUIDA.x.v,-H+12*k,GUIDA.x.n,c)}
@@ -235,10 +250,13 @@ function rp(soloDisegno){if(!PV)return;const{St,i}=PV,D=PD(),W=LW(),H=D.H,n=St.p
 const T_=k=>T[k].d;
 function form(){const f=$('pr-form'),D=PD(),e=D.el.find(x=>x.id===PV.sel);
   if(PV.arm){f.innerHTML=`<div class="riga"><b style="color:#fdba74">Scatola ${TIPI[PV.arm].n}</b><span>Premi sulla parete dove va e, senza staccare il dito, trascinala: si aggancia ad altezza e mezzeria delle vicine</span></div>`;return}
-  if(!e){f.innerHTML=`<div class="riga"><span class="hint">Scegli una scatola e premi sulla parete. Trascina un elemento per spostarlo, tocca una quota gialla per scriverla. Due dita per ingrandire.</span></div>`+htmlAlleg({w:D.id});legaAlleg(f,{w:D.id},()=>form());return}
+  const nP=D.el.filter(x=>x.prop).length,fuori=e?[]:D.el.filter(x=>daDisegno(PV.St,PV.i,x));
+  if(!e){f.innerHTML=(nP?`<div class="riga"><b style="color:#60a5fa">🚪 ${nP} ${nP>1?'aperture lette':'apertura letta'} dal disegno</b><button id="pr-si" class="on">✓ Conferma</button><button id="pr-no">✕ Togli</button></div>`:'')+(fuori.length?`<div class="riga"><b style="color:#fbbf24">⚠ ${fuori.map(x=>TIPI[x.t].s).join(', ')}: posizione diversa dal disegno</b><button id="pr-dis" class="on">📐 Metti come nel disegno</button></div>`:'')+`<div class="riga"><span class="hint">Scegli una scatola e premi sulla parete. Trascina un elemento per spostarlo, tocca una quota gialla per scriverla. Due dita per ingrandire.</span></div>`+htmlAlleg({w:D.id});legaAlleg(f,{w:D.id},()=>form());const fa=(q,fn)=>{if($(q))$(q).onclick=()=>{snap();fn();dopo()}};
+    fa('pr-si',()=>D.el.forEach(x=>delete x.prop));fa('pr-no',()=>D.el=D.el.filter(x=>!x.prop));fa('pr-dis',()=>fuori.forEach(x=>{const c=daDisegno(PV.St,PV.i,x);if(c)Object.assign(x,{x:c.x,w:c.w,h:c.h})}));return}
   const T=TIPI[e.t],ch=(fld,vals)=>vals.map(v=>`<button class="mini" data-ch="${fld}:${v}">${v}</button>`).join(''),
    inp=(fld,lab,v)=>`<label>${lab} <input data-f="${fld}" type="number" inputmode="decimal" value="${Math.round(v*10)/10}"></label>`;let h=`<div class="riga"><b style="color:${T.col}">${T.n}</b>`;
   if(e.prop)h+=`<button id="pr-conf" class="on">✓ Conferma proposta</button>`;
+  const cd=daDisegno(PV.St,PV.i,e);if(cd)h+=`<button id="pr-dd" class="on">📐 Come nel disegno</button>`;
   if(T.box)h+=inp('cx','asse da sx',e.x+e.w/2)+inp('cy','asse da terra',e.y+e.h/2)+ch('cy',[30,40,110,120]);
   else if(e.t==='porta')h+=inp('x','da sx',e.x)+inp('w','larg.',e.w)+ch('w',[60,70,80,90])+inp('h','alt.',e.h)+ch('h',[200,210,220]);
   else if(e.t==='finestra')h+=inp('x','da sx',e.x)+inp('w','larg.',e.w)+inp('h','alt.',e.h)+inp('y','davanzale',e.y)+ch('y',[0,90,100,110]);
@@ -256,7 +274,7 @@ function form(){const f=$('pr-form'),D=PD(),e=D.el.find(x=>x.id===PV.sel);
   f.querySelectorAll('[data-f]').forEach(i=>{i.oninput=()=>set(i.dataset.f,i.value,1);i.onkeydown=k=>{if(k.key==='Enter')i.blur()}});
   f.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{const[a,v]=b.dataset.ch.split(':');set(a,v)});
   const su=(q,fn)=>f.querySelectorAll(q).forEach(b=>b.onclick=()=>{snap();fn(b);dopo()}),it=id=>items.find(i=>i.id==id);
-  su('#pr-conf',()=>delete e.prop);su('#pr-dup',()=>incollaEl(copiaEl(e),e.x+2*e.w+2<=LW()?e.w+2:-e.w-2));
+  su('#pr-conf',()=>delete e.prop);su('#pr-dd',()=>Object.assign(e,{x:cd.x,w:cd.w,h:cd.h}));su('#pr-dup',()=>incollaEl(copiaEl(e),e.x+2*e.w+2<=LW()?e.w+2:-e.w-2));
   su('#pr-al',()=>{const y=e.y+e.h/2;D.el.forEach(x=>{if(TIPI[x.t].box)x.y=y-x.h/2})});
   su('#pr-del',()=>{items=items.filter(i=>i.box!==e.id);D.el=D.el.filter(x=>x!==e);PV.sel=null});
   su('[data-fr]',b=>nuovoFrutto(e,b.dataset.fr));su('[data-fx]',b=>items=items.filter(i=>i.id!=b.dataset.fx));
