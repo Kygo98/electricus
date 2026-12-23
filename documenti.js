@@ -56,7 +56,7 @@ class Pdf{constructor(){this.pag=[];this.img=[]}
   ritaglia(x,y,w,h){this.o.push(`q ${this._x(x)} ${this._y(y+h)} ${this._x(w)} ${this._x(h)} re W n`)}fineRitaglio(){this.o.push('Q')}
   foto(url,x,y,w,h){const b=byteDi(atob(url.split(',')[1]));let i=2,W=0,H=0;while(i<b.length-9){if(b[i]!==255){i++;continue}const m=b[i+1];if(m>=0xC0&&m<=0xCF&&![0xC4,0xC8,0xCC].includes(m)){H=b[i+5]*256+b[i+6];W=b[i+7]*256+b[i+8];break}i+=2+b[i+2]*256+b[i+3]}
     if(!W)return;const k=Math.min(w/W,h/H);this.img.push({b,W,H});this.o.push(`q ${this._x(W*k)} 0 0 ${this._x(H*k)} ${this._x(x+(w-W*k)/2)} ${this._y(y+(h+H*k)/2)} cm /I${this.img.length} Do Q`)}
-  simbolo(k,x,y,s,col){const c=col||T[k].c;tratti(k).forEach(t=>{if(t.testo!=null)this.testo(t.testo,x,y+t.y*s,t.h*s,{al:'c',col:c});else this.poli(t.pts.map(p=>[x+p[0]*s,y+p[1]*s]),{chiuso:t.chiuso,pieno:t.pieno,col:c,sp:Math.max(.15,1.6*s)})})}
+  simbolo(k,x,y,s,col,ang=0){const c=col||T[k].c,A=ang*Math.PI/180,ca=Math.cos(A),sa=Math.sin(A);tratti(k).forEach(t=>{if(t.testo!=null)this.testo(t.testo,x-(t.y-2.5)*sa*s,y+((t.y-2.5)*ca+2.5)*s,t.h*s,{al:'c',col:c});else this.poli(t.pts.map(p=>[x+(p[0]*ca-p[1]*sa)*s,y+(p[0]*sa+p[1]*ca)*s]),{chiuso:t.chiuso,pieno:t.pieno,col:c,sp:Math.max(.15,1.6*s)})})}
   blob(){const pz=[],off=[];let n=0;const sc=s=>{const b=typeof s==='string'?byteDi(s):s;pz.push(b);n+=b.length},ogg=(i,...c)=>{off[i]=n;sc(i+' 0 obj\n');c.forEach(sc);sc('\nendobj\n')};
     const P=this.pag.length,I=this.img.length,primaP=5,primaI=5+2*P,tot=5+2*P+I;sc('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
     ogg(1,'<</Type/Catalog/Pages 2 0 R>>');ogg(2,`<</Type/Pages/Count ${P}/Kids[${this.pag.map((_,i)=>primaP+2*i+' 0 R').join(' ')}]>>`);
@@ -77,13 +77,13 @@ function cartiglio(p,x,y,w,titolo,dx){const c=LAV.cant;p.rett(x,y,w,CARTH,{sp:.3
   r(x,0,'LAVORO',LAV.nome,a);r(x,1,'CANTIERE',c.indirizzo,a);r(x,2,'COMMITTENTE',c.committente,a);r(x+a,0,'DIRETTORE LAVORI',c.dl,b-a);r(x+a,1,'IMPRESA',c.impresa,b-a);r(x+a,2,'DATA SOPRALLUOGO',c.data,b-a);
   p.testo(titolo,x+b+2,y+7,3.6,{g:1});dx.forEach((t,i)=>p.testo(t,x+b+2,y+13+i*5,3))}
 function tavola(p,fmt,N,tutta){const[W,H]=FORMATI[fmt];p.pagina(W,H);const z=zona(tutta),k=KU*1000/N,aw=W-20,ah=H-20-CARTH,ox=10+(aw-(z[2]-z[0])*k)/2,oy=10+(ah-(z[3]-z[1])*k)/2,X=x=>ox+(x-z[0])*k,Y=y=>oy+(y-z[1])*k;
-  p.rett(10,10,aw,H-20,{sp:.35});p.ritaglia(10,10,aw,ah);const m=5/k,vis=q=>q.some(v=>v[0]>z[0]-m&&v[0]<z[2]+m&&v[1]>z[1]-m&&v[1]<z[3]+m)||q.length>1; // le linee lunghe possono attraversare la zona
-  trattiDxf(t=>{if(t.testo!=null){if(vis([[t.x,t.y]]))p.testo(t.testo,X(t.x),Y(t.y),t.h*k,{col:'#777777',ang:t.ang})}else p.poli(t.pts.map(q=>[X(q[0]),Y(q[1])]),{chiuso:t.chiuso,col:'#8a8a8a',sp:.13})});
+  p.rett(10,10,aw,H-20,{sp:.35});p.ritaglia(10,10,aw,ah);const vis=t=>{const a=X(t.x),b=Y(t.y);return a>-60&&a<W+20&&b>-20&&b<H+20}; // tutto ciò che cade sul foglio, non solo nella zona dei punti
+  trattiDxf(t=>{if(t.testo!=null){if(vis(t))p.testo(t.testo,X(t.x),Y(t.y),t.h*k,{col:'#777777',ang:t.ang})}else p.poli(t.pts.map(q=>[X(q[0]),Y(q[1])]),{chiuso:t.chiuso,col:'#8a8a8a',sp:.13})});
   const s=5/24,su=s/k; // simboli da 5 mm sulla carta, a qualunque scala
   Object.values(BOXPOS).forEach(B=>{if(B.e.prop)return;const L=Math.max(B.e.w/100/KU*k,3)/2,q=[[-L,0],[L,0],[L,1.2],[-L,1.2]].map(([a,b])=>[X(B.x)+B.ux*a+B.nx*b,Y(B.y)+B.uy*a+B.ny*b]);p.poli(q,{chiuso:true,pieno:true,col:'#c2410c'})});
   const C=circuiti();links.forEach(l=>{const a=items.find(i=>i.id===l.a),b=items.find(i=>i.id===l.b);if(!a||!b)return;const A=pos(a,su),B=pos(b,su),cx=(A.x+B.x)/2-(B.y-A.y)*.2,cy=(A.y+B.y)/2+(B.x-A.x)*.2;
     p.poli(Array.from({length:17},(_,i)=>{const t=i/16,u=1-t;return[X(u*u*A.x+2*u*t*cx+t*t*B.x),Y(u*u*A.y+2*u*t*cy+t*t*B.y)]}),{col:'#e8590c',sp:.2,tratto:[1.2,1]})});
-  items.forEach(i=>{const q=pos(i,su),x=X(q.x),y=Y(q.y);p.simbolo(i.t,x,y,s);if(C[i.id])p.testo(C[i.id],x-3.4,y+3.4,2.2,{g:1,col:'#c2410c'});if(i.h!==''&&!i.box)p.testo('h'+i.h,x+2.8,y+3.2,1.7,{col:'#444444'})});
+  items.forEach(i=>{const q=pos(i,su),x=X(q.x),y=Y(q.y);p.simbolo(i.t,x,y,s,null,angItem(i));if(C[i.id])p.testo(C[i.id],x-3.4,y+3.4,2.2,{g:1,col:'#c2410c'});if(i.h!==''&&!i.box)p.testo('h'+i.h,x+2.8,y+3.2,1.7,{col:'#444444'})});
   p.fineRitaglio();cartiglio(p,10,H-10-CARTH,aw,'IMPIANTO ELETTRICO',[`Pianta - scala 1:${N}`,`Formato ${fmt} - stampare al 100%`,'Quote da pavimento in cm'])}
 // pagine A4 di testo con salto pagina automatico
 class Flusso{constructor(p,tit){this.p=p;this.tit=tit;this.nuova()}nuova(){this.p.pagina(210,297);this.y=16;this.p.testo(this.tit,15,this.y,5,{g:1});this.p.testo(LAV.nome,195,this.y,3,{al:'dx',col:'#666666'});this.p.linea(15,this.y+2.5,195,this.y+2.5,{sp:.3});this.y+=11}
@@ -127,7 +127,7 @@ function creaDxf(){const o=[],P=(...a)=>o.push(...a),n=v=>(Math.round(v*1e6)/1e6
   const usati=[...new Set(items.map(i=>i.t))];usati.forEach(k=>{const N='EL_'+k.toUpperCase();P('0','BLOCK','8','0','2',N,'70','0','10','0','20','0','30','0','3',N,'1','');
     tratti(k).forEach(t=>{if(t.testo!=null){testo('0',t.testo,0,-t.y,t.h*.75,1);return}const p=t.pts.map(q=>[q[0],-q[1]]);if(t.cerchio)P('0','CIRCLE','8','0','10',n(t.cerchio[0]),'20',n(-t.cerchio[1]),'30','0','40',n(t.cerchio[2]));else poli('0',p,t.chiuso);if(t.pieno)solido('0',p)});P('0','ENDBLK','8','0')});
   P('0','ENDSEC','0','SECTION','2','ENTITIES');const C=circuiti();
-  items.forEach(i=>{const q=pos(i,u),l='EL_'+T[i.t].g.toUpperCase();P('0','INSERT','8',l,'2','EL_'+i.t.toUpperCase(),'10',n(q.x),'20',n(-q.y),'30','0','41',n(u),'42',n(u),'43',n(u));
+  items.forEach(i=>{const q=pos(i,u),l='EL_'+T[i.t].g.toUpperCase();P('0','INSERT','8',l,'2','EL_'+i.t.toUpperCase(),'10',n(q.x),'20',n(-q.y),'30','0','41',n(u),'42',n(u),'43',n(u),'50',n(-angItem(i)));
     if(i.h!=='')testo('EL_TESTI','h'+i.h,q.x+13*u,-q.y-12*u,7*u);if(C[i.id])testo('EL_TESTI',C[i.id],q.x-19*u,-q.y-12*u,9*u);if(i.note)testo('EL_TESTI',i.note,q.x+13*u,-q.y+7*u,6*u)});
   links.forEach(l=>{const a=items.find(i=>i.id===l.a),b=items.find(i=>i.id===l.b);if(a&&b){const A=pos(a,u),B=pos(b,u);linea('EL_COLLEGAMENTI',[A.x,-A.y],[B.x,-B.y])}});
   Object.values(BOXPOS).forEach(B=>{const L=B.e.w/200*mt,s=.05*mt;poli('EL_SCATOLE',[[-L,0],[L,0],[L,s],[-L,s]].map(([a,b])=>[B.x+B.ux*a+B.nx*b,-(B.y+B.uy*a+B.ny*b)]),1)});

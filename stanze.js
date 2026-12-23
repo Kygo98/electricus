@@ -39,14 +39,18 @@ function geoBox(St,i,e){const l=lati(St)[i],L=dist(l.a,l.b)||1,f=giraPar(St),o=f
 function sincScatole(){BOXPOS={};STANZE.forEach(St=>St.pw&&St.pw.forEach((D,i)=>D.el.forEach(e=>{if(TIPI[e.t].box)BOXPOS[e.id]=geoBox(St,i,e)})));
   let sciolti=0;items.forEach(i=>{if(!i.box)return;const B=BOXPOS[i.box];if(!B){delete i.box;i.x=rnd(i.x+sciolti++*26*S);return} // scatola eliminata: i frutti restano in pianta, affiancati
     i.x=rnd(B.x);i.y=rnd(B.y);i.h=Math.round(B.e.y+B.e.h/2)})}
-// posizione di disegno: i frutti della stessa scatola si affiancano verso l'interno. s = unità disegno per unità simbolo
-function pos(i,s=S){const B=i.box&&BOXPOS[i.box];if(!B)return i;const F=frutti(B.e),n=F.indexOf(i)-(F.length-1)/2;return{x:B.x+B.ux*n*24*s+B.nx*20*s,y:B.y+B.uy*n*24*s+B.ny*20*s}}
+// posizione di disegno: i frutti dello stesso gruppo si affiancano (file da 3), staccati dal muro verso l'interno. s = unità disegno per unità simbolo
+function pos(i,s=S){const B=i.box&&BOXPOS[i.box];if(!B&&i.mx==null)return i;const F=gruppo(i),k=F.indexOf(i),r=Math.floor(k/3),n=k%3-(Math.min(3,F.length-r*3)-1)/2,o=((B?20:16)+r*24)*s,V=B||{x:i.x,y:i.y,nx:i.mx,ny:i.my,ux:i.my,uy:-i.mx};return{x:V.x+V.ux*n*24*s+V.nx*o,y:V.y+V.uy*n*24*s+V.ny*o}}
+// il simbolo guarda la stanza, con il piede verso il muro; le scritte restano sempre dritte
+const angolo=(nx,ny)=>Math.round(Math.atan2(nx,-ny)*180/Math.PI);
+const angItem=i=>{const B=i.box&&BOXPOS[i.box];return B?angolo(B.nx,B.ny):i.mx!=null?angolo(i.mx,i.my):0};
+const simb=(t,a)=>a?`<g transform="rotate(${a})">${T[t].d.replace(/<text y="(-?[\d.]+)"/g,(m,y)=>`<text transform="rotate(${-a} 0 ${y-2.5})" y="${y}"`)}</g>`:T[t].d;
 
 // ----- disegno di una stanza nuova -----
 const polyBar=document.createElement('div');polyBar.id='polybar';polyBar.style.display='none';$('stage').appendChild(polyBar);
 function polyUI(){if(POLY&&POLY.naming)return;$('stz').classList.toggle('on',!!POLY);
-  if(EDITST){polyBar.style.display='flex';polyBar.innerHTML=`<span>✏ <b>${esc(EDITST.nome)}</b>: trascina gli angoli, tocca ＋ per aggiungerne uno</span><button id="pb-r">Nome</button><button id="pb-d" ${EDSEL<0||EDITST.pts.length<4?'disabled':''}>🗑 Angolo</button><button id="pb-f">✓ Fine</button>`;
-    $('pb-f').onclick=()=>modificaStanza(null);$('pb-d').onclick=()=>rimuoviAngolo(EDITST,EDSEL);
+  if(EDITST){polyBar.style.display='flex';polyBar.innerHTML=`<span>✏ <b>${esc(EDITST.nome)}</b>: trascina gli angoli, tocca ＋ per aggiungerne uno</span><button id="pb-z">↶</button><button id="pb-r">Nome</button><button id="pb-d" ${EDSEL<0||EDITST.pts.length<4?'disabled':''}>🗑 Angolo</button><button id="pb-f">✓ Fine</button>`;
+    $('pb-z').onclick=()=>annulla();$('pb-f').onclick=()=>modificaStanza(null);$('pb-d').onclick=()=>rimuoviAngolo(EDITST,EDSEL);
     $('pb-r').onclick=async()=>{const n=await scrivi('Nome della stanza',EDITST.nome);if(n){snap();EDITST.nome=n;aggiorna()}};return}
   if(!POLY){polyBar.style.display='none';return}
   polyBar.style.display='flex';
@@ -54,7 +58,7 @@ function polyUI(){if(POLY&&POLY.naming)return;$('stz').classList.toggle('on',!!P
   $('pb-u').onclick=()=>{POLY.pts.pop();disegnaStanze()};$('pb-ok').onclick=chiudiPoly;$('pb-x').onclick=()=>{POLY=null;disegnaStanze()}}
 function modo(m){ // una sola modalità alla volta: stanza, pareti, collega, modifica
   POLY=m==='stanza'?{pts:[]}:null;PMODE=m==='pareti';COLL=m==='collega';if(m!=='modifica'){EDITST=null;EDSEL=-1}
-  linkFrom=null;arm(null);hideMore();closeRad();$('pmod').classList.toggle('on',PMODE);$('colb').classList.toggle('on',COLL);polyUI();disegnaStanze();draw()}
+  linkFrom=null;armed=null;AGG=false;document.body.classList.remove('cat');document.body.classList.toggle('mod',!!m);chip.style.display='none';$('pmod').classList.toggle('on',PMODE);$('colb').classList.toggle('on',COLL);polyUI();disegnaStanze();draw()}
 $('stz').onclick=()=>modo(POLY?null:'stanza');
 $('colb').onclick=()=>modo(COLL?null:'collega');
 $('pmod').onclick=()=>{if(!STANZE.length){flash('Prima disegna le stanze con 🧱 Stanza');return}modo(PMODE?null:'pareti');if(PMODE)flash('Tocca una parete per aprirla')};
@@ -67,7 +71,7 @@ function chiudiPoly(){const P=POLY.pts;if(P.length<3)return;const L=(RLAB||[]).f
   POLY.naming=1;polyBar.innerHTML=`<span>Nome stanza:</span><input id="pb-n" value="Stanza ${nst}" style="width:150px"><button id="pb-s">✓ Salva</button><button id="pb-x">✕</button>`;
   const i=$('pb-n');i.focus();i.select();const ok=()=>salvaStanza(P,i.value.trim()||('Stanza '+nst));$('pb-s').onclick=ok;i.onkeydown=e=>{if(e.key==='Enter')ok()};
   $('pb-x').onclick=()=>{POLY=null;disegnaStanze()}}
-function salvaStanza(P,nome){snap();STANZE.push(normalizza({id:nst++,nome,pts:P.map(p=>({x:p.x,y:p.y}))}));POLY={pts:[]};aggiorna();flash(`Stanza "${nome}": ${P.length} pareti. Puoi disegnare la prossima`)}
+function salvaStanza(P,nome){snap();STANZE.push(normalizza({id:nst++,nome,pts:P.map(p=>({x:p.x,y:p.y}))}));assorbi(STANZE[STANZE.length-1]);POLY={pts:[]};aggiorna();flash(`Stanza "${nome}": ${P.length} pareti. Puoi disegnare la prossima`)}
 const aggiorna=()=>{draw();disegnaStanze()};
 
 // ----- modifica degli angoli -----
@@ -220,17 +224,17 @@ function form(){const f=$('pr-form'),D=PD(),e=D.el.find(x=>x.id===PV.sel);
   su('#pr-del',()=>{items=items.filter(i=>i.box!==e.id);D.el=D.el.filter(x=>x!==e);PV.sel=null});
   su('[data-fr]',b=>nuovoFrutto(e,b.dataset.fr));su('[data-fx]',b=>items=items.filter(i=>i.id!=b.dataset.fx));
   su('[data-mod]',b=>{const x=it(b.dataset.mod);x.m=modDi(x)%3+1});
-  su('[data-tipo]',b=>{const c=e.x+e.w/2,y=e.y+e.h/2;e.t=b.dataset.tipo;[e.w,e.h]=misScat(e.t);e.x=c-e.w/2;e.y=y-e.h/2});
+  su('[data-tipo]',b=>{const c=e.x+e.w/2,y=e.y+e.h/2;e.t=b.dataset.tipo;delete e.auto;[e.w,e.h]=misScat(e.t);e.x=c-e.w/2;e.y=y-e.h/2});
   if($('pr-fr'))$('pr-fr').onchange=x=>{if(x.target.value){snap();nuovoFrutto(e,x.target.value);dopo()}}}
 const T_c=k=>T[k].c;
-const nuovoFrutto=(e,t)=>items.push({id:nid++,t,x:0,y:0,h:'',note:'',box:e.id});
+const nuovoFrutto=(e,t)=>{items.push({id:nid++,t,x:0,y:0,h:'',note:'',box:e.id});adatta(e)};
 // porta un punto della pianta dentro una scatola della parete più vicina
 function mettiInScatola(it){const St=stanzaAt(it);if(!St){flash('Prima disegna la stanza di questo punto con 🧱 Stanza');return}
   if(!MOD[it.t]){flash('Questo elemento non va in una scatola portafrutto');return}
   const q=latoVicino(St,it),W=largh(St,q.i),c=giraPar(St)?W*(1-q.t):W*q.t,D=St.pw[q.i],y=+it.h||(T[it.t].g==='comandi'?110:30);snap();
   let e=D.el.find(o=>TIPI[o.t].box&&Math.abs(o.x+o.w/2-c)<15&&Math.abs(o.y+o.h/2-y)<10&&modUsati(o)+modDi(it)<=TIPI[o.t].cap);
   if(!e){const[w,h]=misScat('s503');e={id:uid(),t:'s503',w,h,x:Math.max(0,Math.min(W-w,c-w/2)),y:y-h/2};D.el.push(e)}
-  it.box=e.id;aggiorna();apriPros(St,q.i,e.id)}
+  it.box=e.id;delete it.gr;delete it.mx;delete it.my;aggiorna();apriPros(St,q.i,e.id)}
 
 // ----- tocchi nel prospetto: trascina elementi, sposta e ingrandisci la vista -----
 const vbAtt=()=>{const v=prsvg.viewBox.baseVal;return[v.x,v.y,v.width,v.height]};
@@ -255,6 +259,6 @@ const prEnd=e=>{PT2.delete(e.pointerId);const d=prDrag;prDrag=null;GUIDA=null;if
 prsvg.addEventListener('pointerup',prEnd);prsvg.addEventListener('pointercancel',prEnd);window.addEventListener('resize',()=>PV&&rp(1));
 
 // ===== Computo =====
-const nomeStanza=i=>{const B=i.box&&BOXPOS[i.box];if(B)return B.St.nome;const s=stanzaAt(i);if(s)return s.nome;if(STANZE.length)return'Fuori stanza';const r=roomAt(i);return r?r.n:'Fuori stanza'};
+const nomeStanza=i=>{const B=i.box&&BOXPOS[i.box];if(B)return B.St.nome;const p=dentroLoc(i),s=stanzaAt(p);if(s)return s.nome;const r=roomAt(p);return r?r.n:'Fuori stanza'};
 function computo(){const nomi=[],tipi={},scat={};const add=(o,k,n)=>{if(!nomi.includes(n))nomi.push(n);(o[k]=o[k]||{tot:0,per:{}}).tot++;o[k].per[n]=(o[k].per[n]||0)+1};
   STANZE.forEach(s=>nomi.includes(s.nome)||nomi.push(s.nome));items.forEach(i=>add(tipi,i.t,nomeStanza(i)));Object.values(BOXPOS).forEach(B=>add(scat,B.e.t,B.St.nome));return{nomi,tipi,scat}}
