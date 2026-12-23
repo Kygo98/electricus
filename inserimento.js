@@ -68,6 +68,27 @@ function collegaAuto(i){if(!needs(i)||i.t==='rele')return;const R=locKey(i);if(!
   const dev=liberi.filter(doppio);if(dev.length){dev.forEach(lega);return}if(liberi.length){lega(liberi[0]);return}
   const u=ULTIMO&&items.find(o=>o.id===ULTIMO);if(u&&u.t===i.t&&locKey(u)===R)links.filter(l=>l.a===u.id||l.b===u.id).forEach(l=>links.push({a:i.id,b:l.a===u.id?l.b:l.a}))} // luci in serie: stesso comando
 
+// ----- regole dei punti di comando: 1 = interruttore, 2 = due deviatori, 3 o più = due deviatori + invertitori -----
+const COM=new Set(['interr','interr2','deviat','invert','dimmer']);
+function circuitoDi(i){const v=new Set([i.id]);for(let n=-1;n!==v.size;){n=v.size;links.forEach(l=>{if(v.has(l.a)||v.has(l.b)){v.add(l.a);v.add(l.b)}})}return items.filter(o=>v.has(o.id))}
+const conta=C=>nomiGr(C);
+// tipi corretti per i comandi del circuito; i già deviatori restano agli estremi, l'ultimo arrivato va in mezzo
+function tipiGiusti(C){const n=C.length,R=new Map(),p={dimmer:0,deviat:1,interr:2,interr2:2,invert:3};
+  if(n===1)R.set(C[0],C[0].t==='invert'?'interr':C[0].t);else[...C].sort((a,b)=>p[a.t]-p[b.t]||a.id-b.id).forEach((c,k)=>R.set(c,k<2?(c.t==='dimmer'?'dimmer':'deviat'):'invert'));return R}
+function erroreCirc(G){if(!G.some(isLoad))return null;const C=G.filter(i=>COM.has(i.t)),P=G.filter(i=>i.t==='pulsante'),R=G.some(i=>i.t==='rele');
+  if(C.length&&(P.length||R))return{msg:'pulsanti e relè non si mescolano con interruttori e deviatori sulla stessa luce'};
+  if(P.length&&!R)return{msg:'con i pulsanti serve un relè passo-passo collegato',lieve:1};
+  if(!C.length)return null;const t=tipiGiusti(C),da=C.filter(c=>t.get(c)!==c.t);
+  if(da.length)return{msg:`${C.length===1?'1 punto':C.length+' punti'} di comando: ora ${conta(C)}, ${C.length===1?'serve 1 interruttore':C.length===2?'servono 2 deviatori':`servono 2 deviatori + ${C.length-2} ${C.length>3?'invertitori':'invertitore'}`}`,fix:()=>da.forEach(c=>c.t=t.get(c)),n:C.length};
+  if(C.length===1&&C[0].t==='deviat')return{msg:'c\'è un solo deviatore: manca il secondo (o basta un interruttore)',lieve:1};return null}
+function erroriCirc(){const v=new Set(),L=circuiti(),out=[];items.forEach(i=>{if(!L[i.id]||v.has(i.id))return;const G=circuitoDi(i);G.forEach(o=>v.add(o.id));const e=erroreCirc(G);if(e)out.push({...e,let:L[i.id],ids:new Set(G.map(o=>o.id))})});return out}
+// collegamento fatto a mano: se i comandi non tornano, propone la correzione
+async function collega(a,b){const l={a:a.id,b:b.id},prima=erroreCirc(circuitoDi(a))||erroreCirc(circuitoDi(b));links.push(l);const e=erroreCirc(circuitoDi(a));draw();if(!e||e.lieve||(prima&&!prima.lieve&&!isCmd(a)&&!isCmd(b)))return;
+  const via=()=>{links=links.filter(x=>x!==l);draw()};
+  if(!e.fix){via();await chiedi('Collegamento non corretto','In questo circuito '+e.msg+'.',[['Ho capito',1,'on']]);return}
+  const giusto=e.n===2?'2 deviatori':`2 deviatori + ${e.n-2} ${e.n>3?'invertitori':'invertitore'}`;
+  if(await chiedi(`${e.n} punti di comando sulla stessa luce`,`Un interruttore comanda da un punto solo. Per accendere e spegnere da ${e.n} punti servono ${giusto}.`,[['✓ Usa '+giusto,1,'on'],['Non collegare',null]])){e.fix();draw();flash('Comandi sistemati: '+giusto)}else via()}
+
 // ----- inserimento -----
 // a soffitto: calamita sul centro stanza e sull'allineamento con le altre luci
 function soffitto(p){const St=stanzaAt(p),k=pxu(),q={x:p.x,y:p.y};if(St){const b=baricentro(St);if(dist(b,p)<26*k)return{...b,centro:1}}
@@ -83,7 +104,7 @@ function inserisci(A,p,vicino){snap();const made=[],N=A.parts.filter(o=>aMuro(o.
       else if(A.sep){const m=M.St?{...M,c:Math.max(5,Math.min(M.W-5,M.c+(n-(N-1)/2)*60))}:{...M,x:M.x-M.ny*(n-(N-1)/2)*.6/KU,y:M.y+M.nx*(n-(N-1)/2)*.6/KU};it=mettiMuro(t,m,h,null)}
       else{it=mettiMuro(t,M,h,g);g=it}n++}
     if(o.m)it.m=o.m;made.push(it)});
-  sincScatole();made.forEach(i=>{collegaAuto(i);ULTIMO=i.id});sel=made[made.length-1];draw();return made}
+  sincScatole();made.forEach(i=>{collegaAuto(i);ULTIMO=i.id;const e=legato(i)&&erroreCirc(circuitoDi(i));if(e&&e.fix){e.fix();flash(`${e.n} punti di comando sulla stessa luce: ${e.n>2?'2 deviatori + '+(e.n-2)+(e.n>3?' invertitori':' invertitore'):'2 deviatori'}`)}});sel=made[made.length-1];draw();return made}
 
 function arm(a){armed=a;AGG=false;if(a){sel=null;linkFrom=null}anteprima(null);document.body.classList.remove('cat');draw()}
 const armSym=k=>{if(!PAL.includes(k))ALTRO=k;arm({parts:[{t:k}],k,name:T[k].n})};
@@ -96,7 +117,7 @@ function elimina(i){snap();const b=i.box;items=items.filter(o=>o!==i);if(b)togli
 // ----- tocco su un simbolo o sul disegno -----
 function tapPunto(tgt,e){if(linkFrom){if(tgt===linkFrom){linkFrom=null;draw();return}
     if(!okLink(linkFrom,tgt)){if(COLL){linkFrom=sel=tgt;draw()}else flash('Collegamento non ammesso: un comando va collegato a un punto luce o a una presa comandata');return}
-    snap();const k=links.findIndex(l=>(l.a==linkFrom.id&&l.b==tgt.id)||(l.b==linkFrom.id&&l.a==tgt.id));if(k>=0){links.splice(k,1);flash('Collegamento tolto')}else links.push({a:linkFrom.id,b:tgt.id});draw();return}
+    snap();const k=links.findIndex(l=>(l.a==linkFrom.id&&l.b==tgt.id)||(l.b==linkFrom.id&&l.a==tgt.id));if(k>=0){links.splice(k,1);flash('Collegamento tolto')}else{collega(linkFrom,tgt);return}draw();return}
   if(COLL){linkFrom=sel=tgt;draw();return}
   if(armed&&aMuro(tgt.t)&&armed.parts.some(o=>aMuro(o.t))){inserisci(armed,pt(e),tgt);return}
   if(armed)arm(null);AGG=false;sel=tgt;draw()}
@@ -155,15 +176,15 @@ function dock(){const a=armed&&!armed.kit&&!armed.name.startsWith('Copia')?armed
   pal.classList.toggle('agg',AGG);
   if(linkFrom&&!COLL){info.innerHTML=`<span>🔗 <b>${T[linkFrom.t].n}</b>: tocca i punti da collegare, o quelli da scollegare</span><button data-i="fine" class="on">✓ Fine</button>`;return}
   if(AGG&&sel){const F=gruppo(sel),B=sel.box&&BOXPOS[sel.box];info.innerHTML=`<span class="nome">＋ <b>Aggiungo qui:</b> ${nomiGr(F)}${B?` <small>· scatola ${TIPI[B.e.t].s}, ${modUsati(B.e)} moduli</small>`:''}<br><small>Ogni simbolo che tocchi qui sotto entra in questa scatola</small></span><button data-i="agg" class="on">✓ Fatto</button>`;return}
-  if(sel){const i=sel,F=gruppo(i),B=i.box&&BOXPOS[i.box],con=links.filter(l=>l.a===i.id||l.b===i.id).length,g=T[i.t].g,V=g==='comandi'?[90,110,120]:g==='prese'?[30,45,90,110]:[30,110,180,220],lib=!aMuro(i.t);
-    info.innerHTML=(aMuro(i.t)&&(i.gr||i.box)?`<button data-i="agg">＋ Stessa scatola</button>`:'')+`<span class="nome">${ico(i.t)} <b>${F.length>1?nomiGr(F):T[i.t].n}</b><br><small>${esc(nomeStanza(i))}${B?' · '+TIPI[B.e.t].s:''}${needs(i)?con?' · collegato a '+con:' · <span class="avv">da collegare</span>':''}</small></span>`+
+  if(sel){const i=sel,F=gruppo(i),B=i.box&&BOXPOS[i.box],con=links.filter(l=>l.a===i.id||l.b===i.id).length,g=T[i.t].g,V=g==='comandi'?[90,110,120]:g==='prese'?[30,45,90,110]:[30,110,180,220],lib=!aMuro(i.t),er=erroriCirc().find(x=>x.ids.has(i.id));
+    info.innerHTML=(aMuro(i.t)&&(i.gr||i.box)?`<button data-i="agg">＋ Stessa scatola</button>`:'')+`<span class="nome">${ico(i.t)} <b>${F.length>1?nomiGr(F):T[i.t].n}</b><br><small>${esc(nomeStanza(i))}${B?' · '+TIPI[B.e.t].s:''}${needs(i)?er?` · <span class="avv">⚠ ${er.msg}</span>`:con?' · collegato a '+con:' · <span class="avv">da collegare</span>':''}</small></span>`+
       (lib?'':`<span class="qt">h ${V.map(v=>`<button data-q="${v}" class="${+i.h===v&&i.h!==''?'on':''}">${v}</button>`).join('')}<input id="iq" type="number" inputmode="numeric" value="${i.h}"></span>`)+
-      `<button data-i="rip">⧉ Ripeti</button>${needs(i)||isLoad(i)||isCmd(i)?'<button data-i="lega">🔗</button>':''}${B?'<button data-i="pros">📐</button>':''}<button data-i="via">🗑</button><button data-i="det">⋯</button>`;
+      `${er&&er.fix?'<button data-i="cor" class="on">🔧 Correggi</button>':''}<button data-i="rip">⧉ Ripeti</button>${needs(i)||isLoad(i)||isCmd(i)?'<button data-i="lega">🔗</button>':''}${B?'<button data-i="pros">📐</button>':''}<button data-i="via">🗑</button><button data-i="det">⋯</button>`;
     let primo=true;const q=$('iq');if(q)q.oninput=()=>{if(q.value===''||!isFinite(+q.value))return;if(primo){snap();primo=false}cambiaQuota(i,+q.value);salva()};if(q)q.onchange=()=>draw();return}
   if(armed){const m=armed.parts.some(o=>aMuro(o.t));info.innerHTML=`<span>${ico(armed.k)} <b>${armed.name}</b> — ${m?'tocca il muro dove va. Tocca un punto già messo per aggiungerlo nella stessa scatola':'tocca il soffitto dove va: vicino al centro stanza si aggancia da solo'}</span>`;return}
-  const u=unlinked().length;info.innerHTML=`<span>${items.length?`<b>${items.length}</b> punti${u?` · <span class="avv">${u} da collegare</span>`:''} — `:''}Scegli un simbolo e tocca il muro. Con ✋ tocchi un punto per modificarlo, o lo trascini</span>`}
+  const u=unlinked().length,nE=erroriCirc().filter(x=>!x.lieve).length;info.innerHTML=`<span>${items.length?`<b>${items.length}</b> punti${u?` · <span class="avv">${u} da collegare</span>`:''}${nE?` · <span class="avv">⚠ ${nE} ${nE>1?'circuiti':'circuito'} da correggere</span>`:''} — `:''}Scegli un simbolo e tocca il muro. Con ✋ tocchi un punto per modificarlo, o lo trascini</span>`}
 info.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.q){snap();cambiaQuota(sel,+b.dataset.q);draw();return}
-  switch(b.dataset.i){case'agg':AGG=!AGG;if(AGG)armed=null;dock();break;case'rip':ripeti(sel);break;case'lega':{const s=sel;arm(null);linkFrom=sel=s;draw();break}case'fine':linkFrom=null;draw();break;
+  switch(b.dataset.i){case'cor':{const x=erroriCirc().find(x=>x.ids.has(sel.id));if(x&&x.fix){snap();x.fix();draw()}break}case'agg':AGG=!AGG;if(AGG)armed=null;dock();break;case'rip':ripeti(sel);break;case'lega':{const s=sel;arm(null);linkFrom=sel=s;draw();break}case'fine':linkFrom=null;draw();break;
     case'pros':{const B=BOXPOS[sel.box];apriPros(B.St,B.i,B.e.id);break}case'via':elimina(sel);break;case'det':pannello()}});
 pal.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-p]');if(b)dragK={k:b.dataset.p,x:e.clientX,y:e.clientY,pid:e.pointerId,mv:false}});
 pal.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p){if(!b._no)scegli(b.dataset.p)}else if('mano'in b.dataset)arm(null);else if('altro'in b.dataset)document.body.classList.toggle('cat');else if('ann'in b.dataset)annulla()});

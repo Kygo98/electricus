@@ -96,7 +96,7 @@ function pagLegenda(p){const C=computo(),F=new Flusso(p,'Legenda e computo');F.t
   if(Object.keys(C.scat).length){F.titolo('Scatole a parete ('+(((LAV.scat||SCAT0).marca)||'marca da definire')+')');Object.keys(C.scat).forEach(k=>F.par(`${TIPI[k].s}: ${C.scat[k].tot}`))}
   F.titolo('Computo per stanza');C.nomi.forEach(n=>{const r=[...Object.keys(C.tipi).filter(k=>C.tipi[k].per[n]).map(k=>`${C.tipi[k].per[n]} x ${T[k].n}`),...Object.keys(C.scat).filter(k=>C.scat[k].per[n]).map(k=>`${C.scat[k].per[n]} x scatola ${TIPI[k].s}`)];if(!r.length)return;F.par(n,{g:1});F.par(r.join(', '),{dx:4});F.y+=1.5});
   const nt=items.filter(i=>i.note);if(nt.length){F.titolo('Note sui punti');nt.forEach(i=>F.par(`${T[i.t].n} n. ${i.id} (${nomeStanza(i)}): ${i.note}`))}
-  const u=unlinked().length;if(u){F.titolo('Da completare');F.par('Punti senza collegamento comando-luce: '+u)}}
+  const u=unlinked().length,er=erroriCirc();if(u||er.length){F.titolo('Da completare');if(u)F.par('Punti senza collegamento comando-luce: '+u);er.forEach(x=>F.par(`Circuito ${x.let}: ${x.msg}`))}}
 const elencoPareti=()=>STANZE.flatMap(St=>St.pw.map((D,i)=>({St,D,i,el:confermati(D)})).filter(o=>o.el.length));
 function pagProspetti(p){const L=elencoPareti();let y=999;
   L.forEach(({St,D,i,el})=>{const W=largh(St,i),box=el.filter(e=>TIPI[e.t].box).sort((a,b)=>a.x-b.x),N=[20,25,50,100,200].find(n=>W*10/n<=160&&D.H*10/n<=95)||200,k=10/N,h=D.H*k,serve=h+36+box.length*4.6;

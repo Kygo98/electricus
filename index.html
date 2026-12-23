@@ -76,7 +76,7 @@ input[type=number]{width:72px}button:disabled{opacity:.4}h2{margin:0 0 8px;font-
 <body>
 <header>
   <b>⚡ Electricus</b>
-  <span class="meta" style="opacity:.6" id="ver">v13</span><span class="meta" id="meta"></span><span class="meta" id="sav"></span>
+  <span class="meta" style="opacity:.6" id="ver">v14</span><span class="meta" id="meta"></span><span class="meta" id="sav"></span>
   <span class="sp"></span>
   <button id="agg" class="on" style="display:none">🔄 Nuova versione: tocca per aggiornare</button>
   <button id="lavb">📁 Lavori</button><input type="file" id="dxff" accept=".dxf,.dwg" hidden><input type="file" id="impf" accept=".json,application/json" hidden><input type="file" id="fotof" accept="image/*" hidden>
@@ -306,18 +306,20 @@ function circuiti(){const par={},f=x=>par[x]==null||par[x]==x?(par[x]=x):(par[x]
   const L={},R={};let n=0;const con=new Set(links.flatMap(l=>[l.a,l.b]));items.forEach(i=>{if(!con.has(i.id))return;const r=f(i.id);if(R[r]==null)R[r]=lettera(n++);L[i.id]=R[r]});return L}
 function draw(){
   links=links.filter(l=>items.some(i=>i.id==l.a)&&items.some(i=>i.id==l.b));
-  sincScatole();const L=circuiti(),byId=id=>items.find(i=>i.id==id);
+  sincScatole();const L=circuiti(),ERR=erroriCirc(),male=new Set(ERR.filter(x=>!x.lieve).flatMap(x=>[...x.ids])),byId=id=>items.find(i=>i.id==id);
   const wires=links.map(l=>{const A=pos(byId(l.a)),B=pos(byId(l.b)),mx=(A.x+B.x)/2,my=(A.y+B.y)/2,dx=B.x-A.x,dy=B.y-A.y;
     return `<path d="M${A.x} ${A.y}Q${mx-dy*.2} ${my+dx*.2} ${B.x} ${B.y}" fill="none" stroke="#e8590c" stroke-width="${1.5*S}" stroke-dasharray="${5*S} ${4*S}"/>`}).join('');
   // scatole dei prospetti, viste in pianta sulla loro parete
   const scat=Object.values(BOXPOS).map(B=>{const w=Math.max(B.e.w/100/KU,16*S),an=Math.atan2(B.ny,B.nx)*180/Math.PI-90;
     return `<g data-scat="${B.e.id}" transform="translate(${B.x},${B.y}) rotate(${an})"><rect x="${-Math.max(w,30*S)/2}" y="${-8*S}" width="${Math.max(w,30*S)}" height="${24*S}" fill="transparent"/><rect x="${-w/2}" y="0" width="${w}" height="${6*S}" fill="#e8590c"/>${frutti(B.e).length?'':`<text y="${15*S}" font-size="${9*S}" text-anchor="middle" fill="#e8590c">${TIPI[B.e.t].s}</text>`}</g>`}).join('');
-  syms.innerHTML=wires+scat+items.map(i=>{const q=pos(i);return `<g class="sym${sel===i||linkFrom===i?' selected':''}" data-id="${i.id}" transform="translate(${q.x},${q.y}) scale(${S})" style="color:${T[i.t].c}"><circle class="halo" r="15" fill="transparent"/>${needs(i)&&!L[i.id]?'<circle r="15" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="3 3"/>':''}${simb(i.t,angItem(i))}${i.note?'<circle cx="10" cy="-10" r="3" fill="#e8590c"/>':''}${L[i.id]?`<text x="-13" y="16" font-size="11" font-weight="700" fill="#e8590c">${L[i.id]}</text>`:''}</g>`}).join('');
+  syms.innerHTML=wires+scat+items.map(i=>{const q=pos(i);return `<g class="sym${sel===i||linkFrom===i?' selected':''}" data-id="${i.id}" transform="translate(${q.x},${q.y}) scale(${S})" style="color:${T[i.t].c}"><circle class="halo" r="15" fill="transparent"/>${needs(i)&&(!L[i.id]||(male.has(i.id)&&isCmd(i)))?'<circle r="15" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="3 3"/>':''}${simb(i.t,angItem(i))}${i.note?'<circle cx="10" cy="-10" r="3" fill="#e8590c"/>':''}${L[i.id]?`<text x="-13" y="16" font-size="11" font-weight="700" fill="#e8590c">${L[i.id]}</text>`:''}</g>`}).join('');
   document.getElementById('stage').style.cursor=linkFrom?'crosshair':'';
   const C=computo(),u=unlinked();
-  document.getElementById('cnt').innerHTML=(u.length?`<tr><td colspan="2" style="color:#dc2626;font-weight:600">⚠ Da collegare: ${u.length}</td></tr>`:items.some(needs)?'<tr><td colspan="2" style="color:#16a34a">✓ Tutti i collegamenti completi</td></tr>':'')+
+  document.getElementById('cnt').innerHTML=(u.length?`<tr><td colspan="2" style="color:#dc2626;font-weight:600">⚠ Da collegare: ${u.length}</td></tr>`:items.some(needs)&&!ERR.length?'<tr><td colspan="2" style="color:#16a34a">✓ Tutti i collegamenti completi</td></tr>':'')+
+    ERR.map((x,n)=>`<tr><td colspan="2" style="text-align:left;font-weight:400;color:${x.lieve?'#d97706':'#dc2626'}">⚠ Circuito ${x.let}: ${x.msg}${x.fix?` <button class="mini" data-cor="${n}">🔧 Correggi</button>`:''}</td></tr>`).join('')+
     (items.length?Object.keys(C.tipi).map(k=>`<tr><td>${T[k].n}</td><td>${C.tipi[k].tot}</td></tr>`).join('')+`<tr><td><b>Totale punti</b></td><td>${items.length}</td></tr>`:'<tr><td class="hint">Nessun punto</td></tr>')+
     Object.keys(C.scat).map(k=>`<tr><td>Scatola ${TIPI[k].s}</td><td>${C.scat[k].tot}</td></tr>`).join('');
+  document.querySelectorAll('#cnt [data-cor]').forEach(b=>b.onclick=()=>{snap();ERR[b.dataset.cor].fix();draw()});
   elencoStanze();dock();
   if(COLL){chip.style.display='';chip.innerHTML=`<span>🔗 <b>${linkFrom?T[linkFrom.t].n+(L[linkFrom.id]?' '+L[linkFrom.id]:''):'Collega'}</b><br><small>${linkFrom?'Tocca i punti da collegare. Tocca il vuoto per cambiare':'Tocca un comando o una luce'} · mancano ${u.length}</small></span><button id="chu">↶</button><button id="fine">✓ Fine</button>`;chip.querySelector('#chu').onclick=()=>annulla();chip.querySelector('#fine').onclick=()=>modo(null)}
   const s=document.getElementById('sel');
