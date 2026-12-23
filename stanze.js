@@ -143,12 +143,13 @@ const PROS=document.createElement('div');PROS.id='pros';
 PROS.innerHTML=`<div class="riga"><button id="pr-prev">◀</button><b id="pr-tit"></b><button id="pr-next">▶</button><label>Altezza <input id="pr-h" type="number" inputmode="numeric"> cm</label><label><input id="pr-solo" type="checkbox"> solo questa parete</label><button id="pr-z">⤢ Tutta</button><button id="pr-u">↶ Annulla</button><button id="pr-x">✕ Chiudi</button></div>
 <div id="pr-add" class="riga"></div><div id="pr-warn"></div><svg id="pr-svg"><g id="pr-g"></g></svg><div id="pr-form"></div>`;
 document.body.appendChild(PROS);
-$('pr-add').innerHTML=Object.entries(TIPI).map(([k,v])=>`<button data-add="${k}" style="border-color:${v.col}">＋ ${v.n}</button>`).join('')+'<button id="pr-cp">📋 Copia scatole</button><button id="pr-pa">Incolla</button>';
+$('pr-add').innerHTML=Object.entries(TIPI).map(([k,v])=>`<button data-add="${k}" style="border-color:${v.col}">＋ ${v.n}</button>`).join('')+'<button id="pr-cp">📋 Copia scatole</button><button id="pr-pa">Incolla</button><button id="pr-ca" class="on">🧲 Aggancio</button>';
+let CALA=true; // calamita accesa
 let PV=null,PCLIP=null,prDrag=null,GUIDA=null;const prsvg=$('pr-svg'),prg=$('pr-g'),PT2=new Map();
 function tapParete(p){const c=STANZE.map(St=>({...latoVicino(St,p),in:dentro(p,St.pts)})).filter(o=>o.d<30*pxu()).sort((a,b)=>(b.in-a.in)||a.d-b.d)[0];
   if(c)apriPros(c.St,c.i);else flash('Nessuna parete qui: tocca vicino a un lato verde')}
 function apriPros(St,i,selId=null){if(!St)return;PV={St,i,sel:selId,vb:null};PROS.style.display='flex';rp()}
-const vaiPar=d=>{const n=PV.St.pts.length;PV.i=(PV.i+d+n)%n;PV.sel=null;PV.vb=null;rp()};
+const vaiPar=d=>{const n=PV.St.pts.length;PV.i=(PV.i+d+n)%n;PV.sel=null;PV.arm=null;PV.vb=null;rp()};
 // ▶ porta alla parete che si vede a destra
 $('pr-prev').onclick=()=>vaiPar(giraPar(PV.St)?1:-1);$('pr-next').onclick=()=>vaiPar(giraPar(PV.St)?-1:1);
 $('pr-x').onclick=()=>{PROS.style.display='none';PV=null;aggiorna()};
@@ -158,15 +159,33 @@ function cambiaH(D,v){D.H=v;D.el.forEach(x=>{if(x.t==='trave')x.y=v-x.h;if(x.t==
 $('pr-h').onfocus=()=>snap();
 $('pr-h').oninput=e=>{const v=+e.target.value;if(!(v>=150&&v<=1000))return;if(PD().solo)cambiaH(PD(),v);else{PV.St.H=v;PV.St.pw.forEach(D=>{if(!D.solo)cambiaH(D,v)})}rp(1);salva()};
 $('pr-solo').onchange=e=>{snap();const D=PD();D.solo=e.target.checked;if(!D.solo)cambiaH(D,PV.St.H);rp();salva()};
-$('pr-add').onclick=e=>{const b=e.target.closest('[data-add]');if(!b)return;snap();const t=b.dataset.add,T=TIPI[t],D=PD(),W=LW(),H=D.H,u=ULT[t]||{};let el;
+$('pr-ca').onclick=()=>{CALA=!CALA;$('pr-ca').classList.toggle('on',CALA)};
+$('pr-add').onclick=e=>{const b=e.target.closest('[data-add]');if(!b)return;
+  if(TIPI[b.dataset.add].box){PV.arm=PV.arm===b.dataset.add?null:b.dataset.add;PV.sel=null;rp();return} // le scatole si mettono premendo sulla parete
+  PV.arm=null;snap();const t=b.dataset.add,T=TIPI[t],D=PD(),W=LW(),H=D.H,u=ULT[t]||{};let el;
   if(t==='porta')el={w:u.w||80,h:u.h||210,y:0};else if(t==='finestra')el={w:u.w||120,h:u.h||140,y:u.y!=null?u.y:90};
-  else if(t==='trave')el={w:W,h:u.h||30,y:H-(u.h||30),x:0,tutta:1};else if(t==='pilastro')el={w:u.w||30,h:H,y:0};
-  else{const[w,h]=misScat(t);el={w,h,y:(u.y!=null?u.y:110-h/2)}}
+  else if(t==='trave')el={w:W,h:u.h||30,y:H-(u.h||30),x:0,tutta:1};else el={w:u.w||30,h:H,y:0};
   el.t=t;el.id=uid();el.w=Math.min(el.w,W);if(el.x==null)el.x=libero(D,el,W);D.el.push(el);PV.sel=el.id;dopo()};
 // primo posto libero partendo dal centro, così due scatole non nascono una sull'altra
 function libero(D,el,W){const c=(W-el.w)/2;for(let d=0;d<=W;d+=el.w+2)for(const s of[1,-1]){const x=c+s*d;if(x>=0&&x+el.w<=W&&!D.el.some(o=>o.t!=='trave'&&sov({...el,x},o)))return Math.round(x)}return Math.max(0,Math.round(c))}
 const dopo=soloDis=>{sincScatole();rp(soloDis);salva()};
 const sov=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+// ----- calamite: posizione dell'asse (cx,cy) agganciata alle scatole vicine, alle quote abituali e alla parete -----
+const QUOTE=[30,45,90,110,120];
+function calamita(el,cx,cy,k){const D=PD(),W=LW(),H=D.H,t=9*k,B=D.el.filter(o=>o!==el&&TIPI[o.t].box).map(o=>({x:o.x+o.w/2,y:o.y+o.h/2,w:o.w,h:o.h})),A=D.el.filter(o=>o.t==='porta'||o.t==='finestra'),lim=()=>{cx=Math.max(el.w/2,Math.min(W-el.w/2,cx));cy=Math.max(el.h/2,Math.min(H-el.h/2,cy))};
+  cx=Math.round(cx);cy=Math.round(cy);const G={};lim();if(!CALA)return{cx,cy,G};
+  // peso basso = vince a parità di distanza
+  const scegli=(C,v,ok)=>{let b=null;C.forEach(c=>{const d=Math.abs(c.v-v);if(d<=t&&(!ok||ok(c.v))){const p=d+c.p*k;if(!b||p<b.q)b={...c,q:p}}});return b};
+  const Y=[];B.forEach(o=>Y.push({v:o.y,p:0,n:'stessa altezza',da:o.x}));
+  PV.St.pw.forEach(P=>{if(P!==D)P.el.forEach(o=>{if(TIPI[o.t].box)Y.push({v:o.y+o.h/2,p:2,n:'come le altre pareti'})})});QUOTE.forEach(q=>Y.push({v:q,p:3,n:'quota abituale'}));
+  const y=scegli(Y.filter(c=>c.v>=el.h/2&&c.v<=H-el.h/2),cy);if(y){cy=y.v;G.y=y}
+  const X=[];B.forEach(o=>{X.push({v:o.x,p:0,n:'stessa mezzeria',da:o.y});if(Math.abs(o.y-cy)<(o.h+el.h)/2)[-1,1].forEach(s=>X.push({v:o.x+s*(o.w+el.w)/2,p:1,n:'affiancata',da:o.y}));X.push({v:W-o.x,p:4,n:'simmetrica'})});
+  const xs=[...new Set(B.map(o=>o.x))].sort((a,b)=>a-b);
+  for(let i=1;i<xs.length;i++){const a=xs[i-1],b=xs[i];X.push({v:(a+b)/2,p:2,n:'a metà tra le due'},{v:b+(b-a),p:3,n:'stessa distanza'},{v:a-(b-a),p:3,n:'stessa distanza'})}
+  A.forEach(a=>X.push({v:a.x+a.w/2,p:3,n:'centro '+TIPI[a.t].s.toLowerCase()}));
+  const sx=Math.max(0,...A.filter(a=>a.x+a.w<=cx).map(a=>a.x+a.w)),dx=Math.min(W,...A.filter(a=>a.x>=cx).map(a=>a.x));X.push({v:(sx+dx)/2,p:3,n:sx||dx<W?'centro del tratto libero':'centro parete'});
+  const x=scegli(X,cx,v=>v>=el.w/2-.01&&v<=W-el.w/2+.01&&!B.some(o=>Math.abs(o.x-v)<(o.w+el.w)/2-.1&&Math.abs(o.y-cy)<(o.h+el.h)/2-.1));if(x){cx=x.v;G.x=x}
+  return{cx,cy,G}}
 const copiaEl=e=>({...e,fr:frutti(e).map(i=>({t:i.t,m:i.m,note:i.note}))});
 function incollaEl(c,dx=0){const D=PD(),W=LW(),{fr,...e}=JSON.parse(JSON.stringify(c));e.id=uid();delete e.prop;e.x=Math.max(0,Math.min(W-e.w,e.x+dx));D.el.push(e);(fr||[]).forEach(f=>items.push({id:nid++,t:f.t,x:0,y:0,h:'',note:f.note||'',m:f.m,box:e.id}));PV.sel=e.id}
 $('pr-cp').onclick=()=>{const b=PD().el.filter(e=>TIPI[e.t].box);if(!b.length){flash2('Su questa parete non ci sono scatole');return}PCLIP=b.map(copiaEl);rp();flash2(`${b.length} scatole copiate: vai su un'altra parete e premi Incolla`)};
@@ -183,6 +202,9 @@ function rp(soloDisegno){if(!PV)return;const{St,i}=PV,D=PD(),W=LW(),H=D.H,n=St.p
   const tx=(x,y,t,c='#9ca3af',a='middle',z=1)=>`<text x="${x}" y="${y}" font-size="${fs*z}" fill="${c}" text-anchor="${a}" dominant-baseline="middle" pointer-events="none">${esc(t)}</text>`;
   let h=`<rect x="0" y="${-H}" width="${W}" height="${H}" fill="#1b2029" stroke="#9ca3af" stroke-width="${2*k}"/><line x1="${-m}" y1="0" x2="${W+m}" y2="0" stroke="#6b7280" stroke-width="${3*k}"/>`+
     tx(-8*k,-H/2,`◀ P${sx+1}`,undefined,'end')+tx(W+8*k,-H/2,`P${dx+1} ▶`,undefined,'start')+tx(W/2,16*k,W+' cm');
+  // quote gialle: si toccano per scrivere la misura
+  const quo=(q,x,y,v)=>`<g data-quo="${q}"><rect x="${x-24*k}" y="${y-17*k}" width="${48*k}" height="${34*k}" fill="transparent"/><rect x="${x-19*k}" y="${y-10*k}" width="${38*k}" height="${20*k}" rx="${5*k}" fill="#2a2f3a"/>${tx(x,y,v,'#fde047')}</g>`;
+  document.querySelectorAll('#pr-add [data-add]').forEach(b=>b.classList.toggle('on',PV.arm===b.dataset.add));
   const A=avvisi(St,i);
   [...D.el].sort((a,b)=>(TIPI[a.t].box?1:0)-(TIPI[b.t].box?1:0)).forEach(e=>{const T=TIPI[e.t],s=e.id===PV.sel,bad=A.bad.has(e.id),cx=e.x+e.w/2,cy=-(e.y+e.h/2);
     // area di tocco minima 40 px anche per le scatole piccole
@@ -192,13 +214,18 @@ function rp(soloDisegno){if(!PV)return;const{St,i}=PV,D=PD(),W=LW(),H=D.H,n=St.p
       h+=tx(cx,cy-e.h/2-9*k,T.n+(F.length?` · ${modUsati(e)}/${T.cap}M`:''),'#fdba74','middle',.8)}
     else h+=tx(cx,cy,e.t==='trave'?'trave h '+Math.round(e.y):Math.round(e.w)+'×'+Math.round(e.h)+(e.prop?' ?':''),'#e5e7eb','middle',.85);
     if(s){const qy=e.y+(T.box?e.h/2:0),qx=T.box?cx:e.x,c='#fde047';
-      h+=`<path d="M0 ${-qy}H${qx}${qy>0?`M${qx} 0V${-qy}`:''}" fill="none" stroke="${c}" stroke-width="${k}" stroke-dasharray="${4*k}" pointer-events="none"/>`+tx(qx/2,-qy-9*k,Math.round(qx),c)+(qy>0?tx(qx+6*k,-qy/2,Math.round(qy),c,'start'):'');
-      const qr=W-(T.box?qx:e.x+e.w);h+=tx(W-qr/2,-qy-9*k,Math.round(qr),c,'middle',.85)}});
-  if(GUIDA){if(GUIDA.y!=null)h+=`<line x1="0" x2="${W}" y1="${-GUIDA.y}" y2="${-GUIDA.y}" stroke="#22d3ee" stroke-width="${1.5*k}"/>`;if(GUIDA.x!=null)h+=`<line y1="0" y2="${-H}" x1="${GUIDA.x}" x2="${GUIDA.x}" stroke="#22d3ee" stroke-width="${1.5*k}"/>`}
+      h+=`<path d="M0 ${-12*k}H${W}${qy>0?`M${qx} 0V${-qy}`:''}" fill="none" stroke="${c}" stroke-width="${k}" stroke-dasharray="${4*k}" pointer-events="none"/>`+quo('sx',qx/2,-12*k,Math.round(qx))+(qy>0?quo('terra',qx+20*k,-qy/2,Math.round(qy)):'');
+      const qr=W-(T.box?qx:e.x+e.w);h+=quo('dx',W-qr/2,-12*k,Math.round(qr));
+      if(T.box)[-1,1].forEach(v=>{const o=D.el.filter(o=>o!==e&&TIPI[o.t].box&&(o.x+o.w/2-cx)*v>1&&Math.abs(o.y+o.h/2-qy)<20).sort((a,b)=>(a.x-b.x)*v)[0];if(!o)return;const ox=o.x+o.w/2,yy=-qy+e.h/2+12*k;
+        h+=`<path d="M${ox} ${yy}H${cx}M${ox} ${yy-4*k}v${8*k}M${cx} ${yy-4*k}v${8*k}" stroke="#22d3ee" stroke-width="${k}" pointer-events="none"/>`+tx((ox+cx)/2,yy+10*k,Math.round(Math.abs(ox-cx)*10)/10,'#22d3ee')})}});
+  if(GUIDA){const c='#22d3ee',L=(d)=>`<path d="${d}" stroke="${c}" stroke-width="${1.5*k}" fill="none" pointer-events="none"/>`;
+    if(GUIDA.y)h+=L(`M0 ${-GUIDA.y.v}H${W}`)+tx(W-6*k,-GUIDA.y.v+12*k,`${GUIDA.y.n} · ${Math.round(GUIDA.y.v)}`,c,'end');
+    if(GUIDA.x)h+=L(`M${GUIDA.x.v} 0V${-H}`)+tx(GUIDA.x.v,-H+12*k,GUIDA.x.n,c)}
   prg.innerHTML=h;const w=$('pr-warn');w.style.color='#fca5a5';w.textContent=A.out.map(t=>'⚠ '+t).join(' · ');if(!soloDisegno)form()}
 const T_=k=>T[k].d;
 function form(){const f=$('pr-form'),D=PD(),e=D.el.find(x=>x.id===PV.sel);
-  if(!e){f.innerHTML=`<div class="riga"><span class="hint">Aggiungi un elemento con ＋, poi trascinalo. Tocca un elemento per le misure. Due dita per ingrandire.</span></div>`+htmlAlleg({w:D.id});legaAlleg(f,{w:D.id},()=>form());return}
+  if(PV.arm){f.innerHTML=`<div class="riga"><b style="color:#fdba74">Scatola ${TIPI[PV.arm].n}</b><span>Premi sulla parete dove va e, senza staccare il dito, trascinala: si aggancia ad altezza e mezzeria delle vicine</span></div>`;return}
+  if(!e){f.innerHTML=`<div class="riga"><span class="hint">Scegli una scatola e premi sulla parete. Trascina un elemento per spostarlo, tocca una quota gialla per scriverla. Due dita per ingrandire.</span></div>`+htmlAlleg({w:D.id});legaAlleg(f,{w:D.id},()=>form());return}
   const T=TIPI[e.t],ch=(fld,vals)=>vals.map(v=>`<button class="mini" data-ch="${fld}:${v}">${v}</button>`).join(''),
    inp=(fld,lab,v)=>`<label>${lab} <input data-f="${fld}" type="number" inputmode="decimal" value="${Math.round(v*10)/10}"></label>`;let h=`<div class="riga"><b style="color:${T.col}">${T.n}</b>`;
   if(e.prop)h+=`<button id="pr-conf" class="on">✓ Conferma proposta</button>`;
@@ -242,20 +269,27 @@ const puntoPr=(x,y)=>{const p=prsvg.createSVGPoint();p.x=x;p.y=y;return p.matrix
 function zoomPr(x,y,f){const v=vbAtt(),p=puntoPr(x,y),W=LW(),w=v[2]*f;if(w<20||w>W*4+800)return;PV.vb=[p.x-(p.x-v[0])*f,p.y-(p.y-v[1])*f,w,v[3]*f];rp(1)}
 prsvg.addEventListener('wheel',e=>{e.preventDefault();zoomPr(e.clientX,e.clientY,Math.exp(e.deltaY*.0015))},{passive:false});
 prsvg.addEventListener('pointerdown',e=>{if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();try{prsvg.setPointerCapture(e.pointerId)}catch(_){}
-  PT2.set(e.pointerId,{x:e.clientX,y:e.clientY});if(PT2.size>1){if(prDrag&&prDrag.el&&prDrag.mv){prDrag=null;salva()}else prDrag=null;GUIDA=null;return}
-  const r=e.target.closest('[data-e]'),D=PD();if(!r){prDrag={vista:1,x0:e.clientX,y0:e.clientY};return}
+  PT2.set(e.pointerId,{x:e.clientX,y:e.clientY});if(PT2.size>1){if(prDrag&&prDrag.nuovo){const d=prDrag;prDrag=null;PD().el=PD().el.filter(x=>x!==d.el);hist.pop();PV.sel=null;PV.arm=d.el.t;GUIDA=null;sincScatole();rp();return} // due dita: era uno zoom
+    if(prDrag&&prDrag.el&&prDrag.mv){prDrag=null;salva()}else prDrag=null;GUIDA=null;return}
+  const r=e.target.closest('[data-e]'),D=PD(),qq=e.target.closest('[data-quo]');if(qq&&!PV.arm){prDrag={quo:qq.dataset.quo,x0:e.clientX,y0:e.clientY};return}
+  if(PV.arm){const t=PV.arm,[w,h]=misScat(t),p=puntoPr(e.clientX,e.clientY);snap();const el={id:uid(),t,w,h,x:0,y:0};D.el.push(el);PV.arm=null;PV.sel=el.id;prDrag={el,nuovo:1,mv:1,x0:e.clientX,y0:e.clientY,ex:p.x-w/2,ey:-p.y-h/2,k:1/prsvg.getScreenCTM().a};muoviEl(e);return}
+  if(!r){prDrag={vista:1,x0:e.clientX,y0:e.clientY};return}
   const el=D.el.find(x=>x.id==r.dataset.e);PV.sel=el.id;prDrag={el,x0:e.clientX,y0:e.clientY,ex:el.x,ey:el.y,k:1/prsvg.getScreenCTM().a};rp()});
 prsvg.addEventListener('pointermove',e=>{if(!PT2.has(e.pointerId))return;const old=[...PT2.values()].map(p=>({...p}));PT2.set(e.pointerId,{x:e.clientX,y:e.clientY});const now=[...PT2.values()];
   const sposta=(dx,dy)=>{const v=vbAtt(),k=1/prsvg.getScreenCTM().a;PV.vb=[v[0]-dx*k,v[1]-dy*k,v[2],v[3]];rp(1)};
   if(now.length===2){const d0=dist(old[0],old[1]),d1=dist(now[0],now[1]);sposta((now[0].x+now[1].x-old[0].x-old[1].x)/2,(now[0].y+now[1].y-old[0].y-old[1].y)/2);if(d0>0&&d1>0)zoomPr((now[0].x+now[1].x)/2,(now[0].y+now[1].y)/2,d0/d1);return}
   if(!prDrag)return;if(!prDrag.mv){if(Math.hypot(e.clientX-prDrag.x0,e.clientY-prDrag.y0)<6)return;prDrag.mv=1;if(prDrag.el)snap()}
-  if(prDrag.vista){sposta(e.clientX-old[0].x,e.clientY-old[0].y);return}
-  const{el,k}=prDrag,D=PD(),W=LW(),B=TIPI[el.t].box;let x=Math.max(0,Math.min(W-el.w,Math.round(prDrag.ex+(e.clientX-prDrag.x0)*k))),y=el.y;
+  if(prDrag.quo)return;if(prDrag.vista){sposta(e.clientX-old[0].x,e.clientY-old[0].y);return}
+  muoviEl(e)});
+function muoviEl(e){  const{el,k}=prDrag,D=PD(),W=LW(),B=TIPI[el.t].box;let x=Math.max(0,Math.min(W-el.w,Math.round(prDrag.ex+(e.clientX-prDrag.x0)*k))),y=el.y;
   if(B||el.t==='finestra')y=Math.max(0,Math.min(D.H-el.h,Math.round(prDrag.ey-(e.clientY-prDrag.y0)*k)));
-  GUIDA=null;if(B){ // aggancio all'asse delle altre scatole
-    const t=7*k;D.el.forEach(o=>{if(o===el||!TIPI[o.t].box)return;const oy=o.y+o.h/2,ox=o.x+o.w/2;if(Math.abs(y+el.h/2-oy)<t){y=oy-el.h/2;GUIDA={...GUIDA,y:oy}}else if(Math.abs(x+el.w/2-ox)<t&&Math.abs(y-o.y)>o.h){x=ox-el.w/2;GUIDA={...GUIDA,x:ox}}})}
-  if(el.t==='trave')delete el.tutta;el.x=x;el.y=y;sincScatole();rp(1)});
-const prEnd=e=>{PT2.delete(e.pointerId);const d=prDrag;prDrag=null;GUIDA=null;if(!d||!PV)return;if(d.vista){if(!d.mv&&PV.sel){PV.sel=null;rp()}return}if(d.mv)memo(d.el);dopo()};
+  GUIDA=null;if(B){const c=calamita(el,prDrag.ex+(e.clientX-prDrag.x0)*k+el.w/2,prDrag.ey-(e.clientY-prDrag.y0)*k+el.h/2,k);x=c.cx-el.w/2;y=c.cy-el.h/2;GUIDA=c.G}
+  if(el.t==='trave')delete el.tutta;el.x=x;el.y=y;sincScatole();rp(1)}
+const prEnd=e=>{PT2.delete(e.pointerId);const d=prDrag;prDrag=null;GUIDA=null;if(!d||!PV)return;if(d.quo){if(!d.mv&&e.type==='pointerup')scriviQuota(d.quo);return}if(d.vista){if(!d.mv&&PV.sel){PV.sel=null;rp()}return}if(d.mv)memo(d.el);dopo()};
+async function scriviQuota(q){const e=PD().el.find(x=>x.id===PV.sel);if(!e)return;const B=TIPI[e.t].box,W=LW(),mx=B?e.w/2:0,my=B?e.h/2:0,ora=q==='sx'?e.x+mx:q==='dx'?W-e.x-e.w+mx:e.y+my;
+  const p=scrivi({sx:'Distanza da sinistra (cm)',dx:'Distanza da destra (cm)',terra:'Altezza da terra (cm)'}[q],String(Math.round(ora*10)/10)),i=DLG.querySelector('input');if(i){i.inputMode='decimal';i.select()}
+  const t=await p;if(!t||!PV)return;const v=parseFloat(String(t).replace(',','.'));if(!isFinite(v)||v<0)return;snap();
+  if(q==='terra')e.y=Math.max(0,Math.min(PD().H-e.h,v-my));else{const x=q==='sx'?v-mx:W-v-e.w+mx;e.x=Math.max(0,Math.min(W-e.w,x));delete e.tutta}memo(e);dopo()}
 prsvg.addEventListener('pointerup',prEnd);prsvg.addEventListener('pointercancel',prEnd);window.addEventListener('resize',()=>PV&&rp(1));
 
 // ===== Computo =====
