@@ -19,18 +19,24 @@ function puntoSu(l,t){return{x:l.a.x+(l.b.x-l.a.x)*t,y:l.a.y+(l.b.y-l.a.y)*t}}
 function facciaOltre(l,q,nx,ny){const L=dist(l.a,l.b);return SEG.some(s=>{if(s===l)return false;const M=dist(s.a,s.b),c=Math.abs(((s.b.x-s.a.x)*(l.b.x-l.a.x)+(s.b.y-s.a.y)*(l.b.y-l.a.y))/(L*M));if(c<.98)return false;
   const r=proietta(q,s),z=puntoSu(s,r.t),d=(z.x-q.x)*nx+(z.y-q.y)*ny;return d*KU>.03&&d*KU<.45&&Math.abs(r.d-d)*KU<.05})}
 // aggancio alla parete: punto sul muro, normale verso la stanza, distanza dagli estremi in cm
-function muro(p,max=lontano()){const St=stanzaAt(p);
-  if(St){const q=latoVicino(St,p);if(q.d>max)return null;const W=largh(St,q.i),c=Math.round(giraPar(St)?W*(1-q.t):W*q.t),g=geoBox(St,q.i,{x:c,w:0});return{x:g.x,y:g.y,nx:g.nx,ny:g.ny,St,i:q.i,c,W}}
-  let b=null;SEG.forEach(l=>{const r=proietta(p,l);if(r.d<=max&&(!b||r.d<b.r.d))b={l,r}});if(!b)return null;
+// preciso = trascinamento: basta superare la metà del muro per passare dall'altra parte; col tocco si tollera l'errore del dito
+function muro(p,max=lontano(),preciso=false){const inSt=St=>{const q=latoVicino(St,p);if(q.d>max)return null;const W=largh(St,q.i),c=Math.round(giraPar(St)?W*(1-q.t):W*q.t),g=geoBox(St,q.i,{x:c,w:0});return{x:g.x,y:g.y,nx:g.nx,ny:g.ny,St,i:q.i,c,W}},D=dentroA(p),v=D||stanzaAt(p);
+  if(D||(v&&!preciso&&latoVicino(v,p).d<=14*pxu()))return inSt(v);
+  let b=null;SEG.forEach(l=>{const r=proietta(p,l);if(r.d<=max&&(!b||r.d<b.r.d))b={l,r}});if(!b)return v?inSt(v):null;
   const{l,r}=b,q=puntoSu(l,r.t),L=dist(l.a,l.b);let nx=-(l.b.y-l.a.y)/L,ny=(l.b.x-l.a.x)/L;if((p.x-q.x)*nx+(p.y-q.y)*ny<0){nx=-nx;ny=-ny}
   if(facciaOltre(l,q,nx,ny)&&!facciaOltre(l,q,-nx,-ny)){nx=-nx;ny=-ny} // tocco dentro lo spessore del muro
+  const ds=dentroA({x:q.x-nx*.1/KU,y:q.y-ny*.1/KU});if(ds&&facciaOltre(l,q,nx,ny)){const m=inSt(ds);if(m)return m} // nello spessore, ma più vicino alla stanza
+  const di=dentroA({x:q.x+nx*.1/KU,y:q.y+ny*.1/KU});if(di){const m=inSt(di);if(m&&m.nx*nx+m.ny*ny>.7)return m}
   const W=cm(L);let c=Math.round(W*r.t);if((l.b.x-l.a.x)*-ny+(l.b.y-l.a.y)*nx>0)c=W-c;return{x:q.x,y:q.y,nx,ny,c,W}}
 
 // ----- locale di un punto: stanza disegnata, altrimenti il nome sul disegno più vicino senza muri in mezzo -----
 const dentroLoc=i=>i.mx!=null?{x:i.x+i.mx*.2/KU,y:i.y+i.my*.2/KU}:i;
+// stanza disegnata a cui appartiene un punto: conta il lato del muro da cui guarda
+const dentroA=p=>STANZE.find(s=>dentro(p,s.pts));
+function stanzaDi(i){const p=dentroLoc(i);if(i.mx==null)return stanzaAt(p);const s=dentroA(p)||stanzaAt(p);if(!s||dentro(p,s.pts))return s;const g=geoBox(s,latoVicino(s,p).i,{x:0,w:0});return g.nx*i.mx+g.ny*i.my>.7?s:null}
 const _taglia=(p,q,l)=>{const o=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);return o(p,q,l.a)*o(p,q,l.b)<0&&o(l.a,l.b,p)*o(l.a,l.b,q)<0};
 function etichettaDi(p){let b=null,d=1e99;(RLAB||[]).forEach(l=>{const D=dist(l,p)*KU;if(D>=d||D>9)return;const q=D+3*SEG.reduce((n,s)=>n+(_taglia(p,l,s)?1:0),0);if(q<d){d=q;b=l}});return b}
-function locKey(i){const B=i.box&&BOXPOS[i.box];if(B)return's'+B.St.id;const p=dentroLoc(i),St=stanzaAt(p);if(St)return's'+St.id;const r=roomAt(p);return r?'e'+r.n+r.x:null}
+function locKey(i){const B=i.box&&BOXPOS[i.box];if(B)return's'+B.St.id;const p=dentroLoc(i),St=stanzaDi(i);if(St)return's'+St.id;const r=roomAt(p);return r?'e'+r.n+r.x:null}
 
 // ----- gruppi: frutti nella stessa scatola (stanza disegnata) o affiancati sul muro (senza stanza) -----
 const gruppo=i=>i.box?items.filter(o=>o.box===i.box):i.gr?items.filter(o=>o.gr===i.gr&&!o.box):[i];
@@ -49,7 +55,7 @@ function mettiMuro(t,M,h,vicino){
   let g=vicino&&!vicino.box&&vicino.gr?vicino:null;if(!g)g=items.find(o=>o.gr&&!o.box&&o.h===h&&dist(o,M)*KU<.12&&o.mx*M.nx+o.my*M.ny>.9);
   return g?nuovoPunto(t,{x:g.x,y:g.y,mx:g.mx,my:g.my,gr:g.gr,h:g.h}):nuovoPunto(t,{x:M.x,y:M.y,mx:rnd(M.nx),my:rnd(M.ny),gr:uid(),h})}
 // quando si disegna una stanza, i punti già messi sui suoi muri entrano nelle scatole delle pareti
-function assorbi(St){const visti=new Set();items.filter(i=>i.gr&&!i.box&&MOD[i.t]).forEach(i=>{if(visti.has(i.gr))return;visti.add(i.gr);const q=latoVicino(St,i);if(q.d*KU>.4)return;const W=largh(St,q.i),c=giraPar(St)?W*(1-q.t):W*q.t,g=geoBox(St,q.i,{x:c,w:0});if(g.nx*i.mx+g.ny*i.my<.7)return;
+function assorbi(St){const visti=new Set();items.filter(i=>i.gr&&!i.box&&MOD[i.t]).forEach(i=>{if(i.box||visti.has(i.gr))return;visti.add(i.gr);const q=latoVicino(St,i);if(q.d*KU>.4)return;const W=largh(St,q.i),c=giraPar(St)?W*(1-q.t):W*q.t,g=geoBox(St,q.i,{x:c,w:0});if(g.nx*i.mx+g.ny*i.my<.7)return;
   const F=gruppo(i).filter(o=>MOD[o.t]),D=St.pw[q.i],n=F.reduce((s,o)=>s+modDi(o),0);if(n>7)return;const[w,h]=misScat('s503'),e={id:uid(),t:'s503',w,h,y:Math.max(0,(+i.h||0)-h/2),auto:1};e.x=postoVicino(D,e,W,c);D.el.push(e);F.forEach(o=>{o.box=e.id;delete o.gr;delete o.mx;delete o.my});sincScatole();adatta(e)});sincScatole()}
 
 // ----- quota abituale: l'ultima usata per quel simbolo in quel tipo di locale -----
@@ -135,13 +141,18 @@ function onTap(e){const p=pt(e);if(document.body.classList.contains('cat')){docu
 let drag=null;
 svg.addEventListener('pointerdown',e=>{const g=e.target.closest('.sym');if(!g)return;if(POLY||PMODE||EDITST){onTap(e);return}
   drag={it:items.find(i=>i.id==g.dataset.id),x:e.clientX,y:e.clientY,pid:e.pointerId,mv:false};try{svg.setPointerCapture(e.pointerId)}catch(_){}});
-function sposta(it,p){const M=aMuro(it.t)?muro(p):null,B=it.box&&BOXPOS[it.box];
+function sposta(it,p){const M=aMuro(it.t)?muro(p,lontano(),true):null,sc=drag&&drag.scat;
+  // rientra in una stanza disegnata: riprende la sua scatola
+  if(sc&&!it.box&&M&&M.St){M.St.pw[M.i].el.push(sc);gruppo(it).forEach(o=>{o.box=sc.id;delete o.gr;delete o.mx;delete o.my});sincScatole()}
+  let B=it.box&&BOXPOS[it.box];
+  // esce dalle stanze disegnate: i frutti restano insieme sul muro, senza prospetto
+  if(B&&!(M&&M.St)&&!dentroA(p)){const F=gruppo(it),g=uid(),D=B.St.pw[B.i];if(drag)drag.scat=B.e;F.forEach(o=>{delete o.box;o.gr=g});D.el=D.el.filter(x=>x!==B.e);sincScatole();B=null}
   if(B){if(!M||!M.St)return null;const D=B.St.pw[B.i],N=M.St.pw[M.i];if(D!==N){D.el=D.el.filter(x=>x!==B.e);N.el.push(B.e)}B.e.x=Math.max(0,Math.min(M.W-B.e.w,M.c-B.e.w/2));sincScatole();return M}
   const q=M||(aMuro(it.t)?p:soffitto(p));gruppo(it).forEach(o=>{o.x=rnd(q.x);o.y=rnd(q.y);if(M){o.mx=rnd(M.nx);o.my=rnd(M.ny);o.gr=o.gr||it.gr||(it.gr=uid())}else{delete o.mx;delete o.my}});return M||q}
 svg.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.pid)return;if(!drag.mv){if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<8||COLL||linkFrom)return;snap();drag.mv=true;sel=drag.it}
   const M=sposta(drag.it,pt(e));draw();misura(M)});
 const fineDrag=e=>{if(!drag||e.pointerId!==drag.pid)return;const d=drag;drag=null;misura(null);if(!d.mv){if(e.type==='pointerup')tapPunto(d.it,e);return}
-  const St=d.it.gr&&stanzaAt(dentroLoc(d.it));if(St)assorbi(St);draw()};
+  const St=d.it.gr&&stanzaDi(d.it);if(St)assorbi(St);draw();if(d.scat&&!d.it.box)flash('Ora è in: '+nomeStanza(d.it)+(links.some(l=>l.a===d.it.id||l.b===d.it.id)?'. Il collegamento resta':''))};
 svg.addEventListener('pointerup',fineDrag);svg.addEventListener('pointercancel',fineDrag);
 
 // ----- anteprima agganciata (mouse, o simbolo trascinato dalla tavolozza) -----

@@ -303,6 +303,6 @@ async function scriviQuota(q){const e=PD().el.find(x=>x.id===PV.sel);if(!e)retur
 prsvg.addEventListener('pointerup',prEnd);prsvg.addEventListener('pointercancel',prEnd);window.addEventListener('resize',()=>PV&&rp(1));
 
 // ===== Computo =====
-const nomeStanza=i=>{const B=i.box&&BOXPOS[i.box];if(B)return B.St.nome;const p=dentroLoc(i),s=stanzaAt(p);if(s)return s.nome;const r=roomAt(p);return r?r.n:'Fuori stanza'};
+const nomeStanza=i=>{const B=i.box&&BOXPOS[i.box];if(B)return B.St.nome;const p=dentroLoc(i),s=stanzaDi(i);if(s)return s.nome;const r=roomAt(p);return r?r.n:'Fuori stanza'};
 function computo(){const nomi=[],tipi={},scat={};const add=(o,k,n)=>{if(!nomi.includes(n))nomi.push(n);(o[k]=o[k]||{tot:0,per:{}}).tot++;o[k].per[n]=(o[k].per[n]||0)+1};
   STANZE.forEach(s=>nomi.includes(s.nome)||nomi.push(s.nome));items.forEach(i=>add(tipi,i.t,nomeStanza(i)));Object.values(BOXPOS).forEach(B=>add(scat,B.e.t,B.St.nome));return{nomi,tipi,scat}}
