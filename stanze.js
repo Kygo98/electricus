@@ -62,16 +62,26 @@ function modo(m){ // una sola modalità alla volta: stanza, pareti, collega, mod
 $('stz').onclick=()=>modo(POLY?null:'stanza');
 $('colb').onclick=()=>modo(COLL?null:'collega');
 $('pmod').onclick=()=>{if(!STANZE.length){flash('Prima disegna le stanze con 🧱 Stanza');return}modo(PMODE?null:'pareti');if(PMODE)flash('Tocca una parete per aprirla')};
+// quota di sovrapposizione (0..1) rispetto alla più piccola delle due: due stanze confinanti danno circa 0
+function sovrapp(A,B){const X=A.map(p=>p.x),Y=A.map(p=>p.y),x0=Math.min(...X),y0=Math.min(...Y),w=Math.max(...X)-x0,h=Math.max(...Y)-y0,N=40;let n=0;
+  for(let i=0;i<N;i++)for(let j=0;j<N;j++){const p={x:x0+(i+.5)*w/N,y:y0+(j+.5)*h/N};if(dentro(p,A)&&dentro(p,B))n++}
+  return n*w*h/N/N/(Math.min(Math.abs(area2(A)),Math.abs(area2(B)))/2||1)}
+const doppiaDi=(P,no)=>STANZE.filter(s=>s!==no).map(s=>({s,q:sovrapp(P,s.pts)})).filter(o=>o.q>.15).sort((a,b)=>b.q-a.q).map(o=>o.s)[0];
+// true = si può continuare
+async function avvisoDoppia(){const L=POLY,S=!L.ok&&L.pts.length>2&&doppiaDi(L.pts);if(!S)return true;L.naming=1;
+  const c=await chiedi('Qui c\'è già una stanza',`Stai disegnando sopra «${S.nome}». Due stanze nello stesso posto creano pareti doppie e scatole contate due volte.`,[['✏ Modifica «'+S.nome+'»','mod','on'],['Annulla il disegno',null],['Creala lo stesso','si']]);
+  if(POLY!==L)return false;L.naming=0;if(c==='si'){L.ok=1;return true}
+  if(c==='mod')modificaStanza(S);else{POLY={pts:[]};disegnaStanze()}return false}
 function tapPoly(p){if(POLY.naming)return;const q=aggancia(p);
   // si chiude solo se il primo punto è davvero il più vicino al tocco: le rientranze piccole hanno angoli a pochi cm
   const d0=POLY.pts.length>=3?dist(p,POLY.pts[0]):1e99;if(d0<22*pxu()&&d0<=dist(p,q)+1e-9){chiudiPoly();return}
   if(POLY.pts.length&&dist(q,POLY.pts[POLY.pts.length-1])<1e-6)return;
-  POLY.pts.push(q);disegnaStanze()}
-function chiudiPoly(){const P=POLY.pts;if(P.length<3)return;const L=(RLAB||[]).find(r=>dentro(r,P));if(L){salvaStanza(P,L.n);return}
+  POLY.pts.push(q);disegnaStanze();if(POLY.pts.length>2)avvisoDoppia()}
+async function chiudiPoly(){if(POLY.naming)return;const P=POLY.pts;if(P.length<3||!await avvisoDoppia())return;const L=(RLAB||[]).find(r=>dentro(r,P));if(L){salvaStanza(P,L.n);return}
   POLY.naming=1;polyBar.innerHTML=`<span>Nome stanza:</span><input id="pb-n" value="Stanza ${nst}" style="width:150px"><button id="pb-s">✓ Salva</button><button id="pb-x">✕</button>`;
   const i=$('pb-n');i.focus();i.select();const ok=()=>salvaStanza(P,i.value.trim()||('Stanza '+nst));$('pb-s').onclick=ok;i.onkeydown=e=>{if(e.key==='Enter')ok()};
   $('pb-x').onclick=()=>{POLY=null;disegnaStanze()}}
-function salvaStanza(P,nome){snap();STANZE.push(normalizza({id:nst++,nome,pts:P.map(p=>({x:p.x,y:p.y}))}));assorbi(STANZE[STANZE.length-1]);POLY={pts:[]};aggiorna();flash(`Stanza "${nome}": ${P.length} pareti. Puoi disegnare la prossima`)}
+function salvaStanza(P,nome){snap();const base=nome;for(let n=2;STANZE.some(s=>s.nome===nome);n++)nome=base+' ('+n+')';STANZE.push(normalizza({id:nst++,nome,pts:P.map(p=>({x:p.x,y:p.y}))}));assorbi(STANZE[STANZE.length-1]);POLY={pts:[]};aggiorna();flash(`Stanza "${nome}": ${P.length} pareti. Puoi disegnare la prossima`)}
 const aggiorna=()=>{draw();disegnaStanze()};
 
 // ----- modifica degli angoli -----
@@ -107,7 +117,7 @@ function disegnaStanze(){let g=$('stanze');if(!g){g=document.createElementNS(NS,
 let _aperte=new Set();
 function elencoStanze(){const el=$('stzl');if(!el)return;const np=proposte().length;
   el.innerHTML=`<h3>Stanze (${STANZE.length})</h3>`+(STANZE.length?`<button id="pport" style="width:100%;margin-bottom:6px">🚪 Proponi porte e finestre dal disegno</button>${np?`<div class="hint" style="color:#f59e0b">${np} proposte da confermare <button id="pok" class="mini">✓ Tutte</button> <button id="pno" class="mini">✕ Togli</button></div>`:''}`:'<div class="hint">Premi 🧱 Stanza e tocca gli angoli: si agganciano da soli agli spigoli del disegno.</div>')+
-  STANZE.map(St=>`<details data-std="${St.id}" ${_aperte.has(St.id)?'open':''}><summary><b>${esc(St.nome)}</b> · ${St.pts.length} pareti</summary><div class="fila">${lati(St).map((l,i)=>{const n=St.pw[i].el.length;return `<button class="mini" data-pw="${St.id}:${i}">P${i+1} · ${l.lung}${n?' · '+n+'●':''}</button>`}).join('')}</div><div class="fila"><button class="mini" data-est="${St.id}">✏ Modifica</button><button class="mini" data-dst="${St.id}">🗑 Elimina</button></div></details>`).join('');
+  STANZE.map(St=>`<details data-std="${St.id}" ${_aperte.has(St.id)?'open':''}><summary><b>${esc(St.nome)}</b> · ${St.pts.length} pareti${(d=>d?`<br><span class="avv">⚠ sovrapposta a ${esc(d.nome)}</span>`:'')(doppiaDi(St.pts,St))}</summary><div class="fila">${lati(St).map((l,i)=>{const n=St.pw[i].el.length;return `<button class="mini" data-pw="${St.id}:${i}">P${i+1} · ${l.lung}${n?' · '+n+'●':''}</button>`}).join('')}</div><div class="fila"><button class="mini" data-est="${St.id}">✏ Modifica</button><button class="mini" data-dst="${St.id}">🗑 Elimina</button></div></details>`).join('');
   el.querySelectorAll('[data-std]').forEach(d=>d.ontoggle=()=>d.open?_aperte.add(+d.dataset.std):_aperte.delete(+d.dataset.std));
   const st=id=>STANZE.find(x=>x.id==id);
   el.querySelectorAll('[data-pw]').forEach(b=>b.onclick=()=>{const[a,i]=b.dataset.pw.split(':');apriPros(st(a),+i)});
